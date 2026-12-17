@@ -5,33 +5,32 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { INTAKE } from "@/config/survey";
 import { endSession, logEvent, setStep } from "@/lib/logger";
 import type { ClientSession } from "@/lib/types";
-import { MACHINES, type Category, type MachineId } from "@/machines";
+import { classify, MACHINES, type Category, type MachineId } from "@/machines";
 import { BigButton, Modal } from "@/components/ui";
-import { clean } from "@/lib/clean";
+import { clean, shownText } from "@/lib/clean";
 import { nicknameFor } from "@/lib/nickname";
+import { postScore, scorePost } from "@/lib/score";
 import { Briefing, Intro, Ready } from "./Intro";
 import { Leaderboard } from "./Leaderboard";
-import { MachineReveal } from "./Reveal";
+import { AfterApp } from "./Reveal";
 import { MachineStep, type BustedResult } from "./MachineStep";
-import { EndScreen, GuiltyLine, SurveyScreen } from "./Screens";
+import { EndScreen, SurveyScreen } from "./Screens";
 import {
-  bugPointsFor,
   categoryCounts,
   clearGame,
-  codeQuestions,
   gameFromProgress,
   isEdge,
   isNewBug,
   loadGame,
   codePoints,
   MAX_CODE_POINTS,
-  measuredBugs,
   newGame,
   PRACTICE_BUGS,
   practiceKind,
   practiceStage,
   progressStage,
   saveGame,
+  scoreFor,
   STEP_OF,
   untriedKinds,
   type GameState,
@@ -41,7 +40,8 @@ import {
 
 /**
  * One student's session: two intake questions → intro and guided demo →
- * three apps (each followed by a reveal or "Next app") → end (→ bonus). Every screen change logs
+ * three apps (each: tap the request's rules, test, then what was hiding →
+ * which line → fix prompt) → end with the class leaderboard. Every screen change logs
  * step_exit and step_enter; progress is kept in sessionStorage so a reload
  * lands on the same screen.
  */
@@ -70,6 +70,20 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
     saveGame(session.id, game);
   }, [session.id, game]);
 
+  // The teacher view follows along: the score is saved with each new find and
+  // each step through the apps (not every try, to keep storage writes down).
+  const reportKey = `${game.busted.length}|${game.screen}|${game.machineIndex}|${game.betweenStage ?? ""}`;
+  const reported = useRef("");
+  useEffect(() => {
+    if (reported.current === reportKey || game.screen === "end") return;
+    const inApps = game.screen === "briefing" || game.screen === "machine" || game.screen === "between";
+    if (!inApps) return;
+    reported.current = reportKey;
+    void postScore(session.token, scorePost(game, session.machineOrder, false));
+    // Only the key decides when to report.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportKey]);
+
   function go(screen: Screen, patch: Partial<GameState> = {}) {
     const now = Date.now();
     logEvent("step_exit", { screen: game.screen, ms: now - game.screenEnteredAt });
@@ -86,7 +100,8 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
 
   function busted(machine: MachineId, r: BustedResult, counts: boolean) {
     if (!counts || !r.counted || !r.kind) return;
-    setGame((g) => ({ ...g, busted: [...g.busted, { machine, kind: r.kind!, inputs: r.inputs }] }));
+    const find = { machine, kind: r.kind, inputs: r.inputs, ...(r.decision ? { decision: r.decision } : {}), cls: r.cls, clsRight: r.clsRight === true };
+    setGame((g) => ({ ...g, busted: [...g.busted, find] }));
   }
 
   function accept(machine: MachineId, via: "button" | "nudge", then: () => void) {
@@ -103,12 +118,12 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
 
   function finish() {
     logEvent("step_exit", { screen: game.screen, ms: Date.now() - game.screenEnteredAt });
-    endSession({ busted: game.busted.length });
+    endSession({ busted: game.busted.length, score: scoreFor(game) });
     clearGame(session.id);
     onFinish();
   }
 
-  const isNewKind = (machine: MachineId) => (kind: Category) => isNewBug(game.busted, machine, kind);
+  const isNewKind = (machine: MachineId) => (kind: Category, decision?: string) => isNewBug(game.busted, machine, kind, decision);
   const counter = game.screen === "machine";
   // Students can stop any time before the end.
   const canStop = game.screen !== "end";
@@ -119,7 +134,8 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
     setStopping(false);
     go("end");
   }
-  const board = <Leaderboard token={session.token} bugs={measuredBugs(game.busted)} bugPoints={bugPointsFor(game.busted)} codePoints={codePoints(game)} />;
+  const board = <Leaderboard token={session.token} score={scorePost(game, session.machineOrder, true)} />;
+  const end = <EndScreen busted={game.busted} score={scoreFor(game)} codePoints={codePoints(game)} codeMax={MAX_CODE_POINTS} onFinish={finish} leaderboard={board} />;
 
   let body: React.ReactNode;
   switch (game.screen) {
@@ -147,14 +163,14 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
       break;
     case "briefing": {
       const id = session.machineOrder[game.machineIndex];
-      body = <Briefing key={id} machine={MACHINES[id]} onStart={() => go("machine")} />;
+      body = <Briefing key={id} machine={MACHINES[id]} onStart={(tagged) => go("machine", { rulesTagged: { ...game.rulesTagged, [id]: tagged } })} />;
       break;
     }
     case "machine": {
       const id = session.machineOrder[game.machineIndex];
       const lastMachine = game.machineIndex >= session.machineOrder.length - 1;
-      // Every app is followed by the in-between screen: a reveal or just "Next app".
-      const advance = () => go("between");
+      // Every app is followed by what was hiding, the line question and the fix prompt.
+      const advance = () => go("between", { betweenStage: "reveal" });
       body = (
         <MachineStep
           key={id}
@@ -165,6 +181,7 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
           onBusted={(r) => busted(id, r, true)}
           acceptLabel={lastMachine ? "Looks good, I'm done →" : "Looks good, next app →"}
           countTries
+          tagged={game.rulesTagged?.[id] ?? []}
           onAccept={(via) => accept(id, via, advance)}
           nudgeAt={game.machineStartedAt + session.nudgeSeconds * 1000}
           onNudge={() => {
@@ -179,39 +196,31 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
     case "between": {
       const id = session.machineOrder[game.machineIndex];
       const lastMachine = game.machineIndex >= session.machineOrder.length - 1;
-      // After the last app: the code questions, then the end.
-      const next = () => (lastMachine ? go("code", { guiltyIndex: 0 }) : go("briefing", { machineIndex: game.machineIndex + 1 }));
-      body = <MachineReveal key={id} machine={id} busted={game.busted} last={lastMachine} onNext={next} />;
-      break;
-    }
-    case "code": {
-      // Three code questions, required, scored 1 point per part right.
-      const questions = codeQuestions(game.busted, session.machineOrder);
-      const q = questions[game.guiltyIndex];
-      const last = game.guiltyIndex >= questions.length - 1;
-      body = q ? (
-        <GuiltyLine
-          key={game.guiltyIndex}
-          bug={q.bug}
-          found={q.found}
-          index={game.guiltyIndex}
-          total={questions.length}
-          onScore={(points) =>
-            setGame((g) => {
-              const codeScores = [...(g.codeScores ?? [])];
-              codeScores[g.guiltyIndex] = points;
-              return { ...g, codeScores };
-            })
+      const stage = game.betweenStage ?? "reveal";
+      const next = () => (lastMachine ? go("end") : go("briefing", { machineIndex: game.machineIndex + 1, betweenStage: "reveal" }));
+      body = (
+        <AfterApp
+          key={`${id}-${stage}`}
+          machine={id}
+          busted={game.busted}
+          last={lastMachine}
+          stage={stage}
+          onStage={(s) => setGame((g) => ({ ...g, betweenStage: s }))}
+          onLine={(points, firstTap) =>
+            setGame((g) => ({
+              ...g,
+              codePicks: { ...g.codePicks, [id]: points },
+              firstTaps: firstTap ? [...new Set([...(g.firstTaps ?? []), id])] : (g.firstTaps ?? []),
+            }))
           }
-          onNext={() => (last ? go("end") : setGame((g) => ({ ...g, guiltyIndex: g.guiltyIndex + 1 })))}
+          onNext={next}
         />
-      ) : (
-        <EndScreen busted={game.busted} codePoints={codePoints(game)} codeMax={MAX_CODE_POINTS} onFinish={finish} leaderboard={board} />
       );
       break;
     }
     default:
-      body = <EndScreen busted={game.busted} codePoints={codePoints(game)} codeMax={MAX_CODE_POINTS} onFinish={finish} leaderboard={board} />;
+      // "code" too: older saved games that were on the old code questions go to the end.
+      body = end;
   }
 
   return (
@@ -220,7 +229,6 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
         <Logo />
         <ProgressBar stage={progressStage(game.screen, game.machineIndex)} />
         {counter && <span className="shrink-0 rounded-full bg-amber-soft px-4 py-1 text-xl font-bold">{game.busted.length} busted</span>}
-        {game.screen === "code" && <span className="shrink-0 rounded-full bg-amber-soft px-4 py-1 text-xl font-bold">{codePoints(game)} code points</span>}
         {canStop && (
           <button
             type="button"
@@ -236,9 +244,7 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
         {/* The bug-hunter nickname, the same one the leaderboard shows; the real name stays small, for the teacher. */}
         <span className="flex shrink-0 flex-col items-end leading-tight">
           <span className="text-base font-bold text-teal">{nicknameFor(session.id)}</span>
-          <span className="text-xs text-ink-soft">
-            {session.firstName} {session.lastInitial}.
-          </span>
+          <span className="text-xs text-ink-soft">{session.firstName ? `${session.firstName} ${session.lastInitial}.` : session.studentCode}</span>
         </span>
       </header>
       {body}
@@ -343,7 +349,7 @@ function Tutorial({
               )
             : undefined,
         answerTip: (t) => (t.revealsBug ? `${whyBug(t)}. What should the app say instead?` : "This one worked. Pick the try that broke it."),
-        kindTip: (t) => (t.revealsBug ? `${whyBug(t)}. Which kind of input is that?` : "What kind of input did you type?"),
+        classTip: (t) => classTip(t),
         finishing: found.length + 1 >= PRACTICE_BUGS,
       }}
     />
@@ -352,7 +358,7 @@ function Tutorial({
 
 // ------------------------------------------------------------ progress
 
-const PARTS = ["Questions", "Practice", "App 1", "App 2", "App 3", "Code", "Done"];
+const PARTS = ["Questions", "Practice", "App 1", "App 2", "App 3", "Done"];
 
 /** How far through the session the student is: finished parts filled, the current one outlined. */
 function ProgressBar({ stage }: { stage: number }) {
@@ -382,6 +388,14 @@ export function bugCoach(t: Try | undefined, again = false): string {
   const broke = again ? "You broke it again!" : "You broke it!";
   if (!t) return `${broke} Tap Busted! to report it.`;
   return `${broke} ${whyBug(t)}. Tap Busted! to report it.`;
+}
+
+/** Practice, in Busted!: which answer to "What's wrong?" fits this try, and why. */
+export function classTip(t: Try): string {
+  const c = t.revealsBug ? classify(MACHINES.allowance, t) : null;
+  if (!c) return "This one worked. Pick the try that broke it.";
+  if (c.classes[0] === "loud") return `“${shownText(t.output.text)}” isn't an amount of money. Tap “It looks broken”.`;
+  return `That isn't ${shownText(t.inputs.allowance ?? "")} doubled. Tap “It doesn't follow the request”, then the rule.`;
 }
 
 /** Why a practice try is a bug, in a few words ("cat" isn't a number). */

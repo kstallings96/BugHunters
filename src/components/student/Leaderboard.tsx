@@ -2,51 +2,42 @@
 
 import { useEffect, useRef, useState } from "react";
 import { logEvent } from "@/lib/logger";
-
-interface Row {
-  rank: number;
-  nickname: string;
-  points: number;
-  you: boolean;
-}
-
-interface Board {
-  nickname: string;
-  rows: Row[];
-  players: number;
-}
+import { postScore, type Board, type ScorePost } from "@/lib/score";
 
 /**
- * Today's leaderboard on the end screen, everyone together:
- * nicknames only. Saves this
- * student's score once, then refreshes every minute as classmates
- * finish. Hidden if the server can't keep scores.
+ * The class period's leaderboard on the end screen: nicknames only. Saves
+ * this student's final score once, then refreshes every minute as
+ * classmates finish. Hidden if the server can't keep scores.
  */
-export function Leaderboard({ token, bugs, bugPoints, codePoints }: { token: string; bugs: number; bugPoints: number; codePoints: number }) {
+export function Leaderboard({ token, score }: { token: string; score: ScorePost }) {
   const [board, setBoard] = useState<Board | "off" | null>(null);
   const saved = useRef(false);
+  const latest = useRef(score);
+  useEffect(() => {
+    latest.current = score;
+  }, [score]);
 
   useEffect(() => {
     let alive = true;
     async function load() {
-      try {
-        const res = await fetch("/api/leaderboard", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(saved.current ? { token } : { token, bugs, bugPoints, codePoints }),
-        });
-        if (!res.ok) {
-          if (alive && !saved.current) setBoard("off");
-          return;
-        }
-        const data = (await res.json()) as Board;
-        if (!alive) return;
-        if (!saved.current) logEvent("leaderboard_view", { bugs, bug_points: bugPoints, code_points: codePoints, rank: data.rows.find((r) => r.you)?.rank ?? null, players: data.players });
-        saved.current = true;
-        setBoard(data);
-      } catch {
-        if (alive && !saved.current) setBoard("off");
+      const s = latest.current;
+      const data = await postScore(token, saved.current ? null : s);
+      if (!alive) return;
+      if (!data) {
+        if (!saved.current) setBoard("off");
+        return;
       }
+      if (!saved.current)
+        logEvent("leaderboard_view", {
+          bugs: s.bugs,
+          bug_points: s.bugPoints,
+          class_points: s.classPoints,
+          code_points: s.codePoints,
+          rank: data.rows.find((r) => r.you)?.rank ?? null,
+          players: data.players,
+        });
+      saved.current = true;
+      setBoard(data);
     }
     void load();
     const timer = window.setInterval(load, 60_000);
@@ -54,12 +45,12 @@ export function Leaderboard({ token, bugs, bugPoints, codePoints }: { token: str
       alive = false;
       window.clearInterval(timer);
     };
-  }, [token, bugs, bugPoints, codePoints]);
+  }, [token]);
 
   if (board === "off") return null;
   return (
     <section className="flex min-h-0 w-full flex-col gap-2 rounded-3xl border-4 border-amber bg-card p-4 text-left" aria-label="Class leaderboard">
-      <h2 className="text-2xl font-bold">Today&apos;s leaderboard</h2>
+      <h2 className="text-2xl font-bold">Your class&apos;s leaderboard</h2>
       {board === null ? (
         <p className="text-lg text-ink-soft">Loading…</p>
       ) : (
@@ -74,7 +65,9 @@ export function Leaderboard({ token, bugs, bugPoints, codePoints }: { token: str
                 {r.nickname}
                 {r.you && <span className="sr-only"> (you)</span>}
               </span>
-              <span className="tabular-nums">{r.points} {r.points === 1 ? "point" : "points"}</span>
+              <span className="tabular-nums">
+                {r.points} {r.points === 1 ? "point" : "points"}
+              </span>
             </li>
           ))}
         </ol>

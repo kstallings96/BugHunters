@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { blankInputs, MachineCard } from "@/components/MachineCard";
 import { Bubble } from "@/components/Bubble";
 import { BigButton, Modal, OptionButton } from "@/components/ui";
@@ -10,18 +10,18 @@ import { logEvent } from "@/lib/logger";
 import {
   answerChoices,
   bugLabel,
-  debatableReason,
+  bugVisibility,
+  classify,
   evaluate,
   labelFor,
-  labelsFor,
-  studentLabels,
+  ruleText,
   verdictFor,
   withArticle,
+  type BugClass,
   type BustedVerdict,
   type Category,
   type Inputs,
   type Machine,
-  type StudentLabel,
 } from "@/machines";
 import type { Try } from "./state";
 
@@ -51,21 +51,28 @@ export interface PracticeGuide {
   bustedTip?: ReactNode;
   /** In Busted!, over "It should say…". */
   answerTip: (t: Try) => string;
-  /** In Busted!, over "What kind of input broke it?". */
-  kindTip: (t: Try) => string;
+  /** In Busted!, over "What's wrong?". */
+  classTip: (t: Try) => string;
   /** The next new bug ends practice. */
   finishing?: boolean;
 }
 
 export interface BustedResult {
   verdict: BustedVerdict;
+  /** "decided" for an AI choice the request didn't cover. */
   kind: Category | null;
   inputs: Inputs;
-  /** A real bug of a kind not yet busted on this machine. */
+  /** A find not yet counted on this machine (a new bug kind, or a new AI choice). */
   counted: boolean;
-  /** The student's own label matched the classifier's. */
+  /** "What's wrong?" was right (named labelAgrees when it was the input-kind question). */
   labelAgrees: boolean;
+  decision?: string;
+  /** What's really wrong with the try. */
+  cls?: BugClass;
+  clsRight?: boolean;
 }
+
+const sameInputs = (a: Inputs, b: Inputs) => Object.keys({ ...a, ...b }).every((k) => (a[k] ?? "") === (b[k] ?? ""));
 
 export function MachineStep({
   machine,
@@ -82,11 +89,12 @@ export function MachineStep({
   pulseBusted = false,
   locked = false,
   countTries = false,
+  tagged = [],
 }: {
   machine: Machine;
   tries: Try[];
   onTry: (t: Try) => void;
-  isNewKind: (kind: Category) => boolean;
+  isNewKind: (kind: Category, decision?: string) => boolean;
   onBusted: (r: BustedResult) => void;
   acceptLabel?: string;
   onAccept?: (via: "button" | "nudge") => void;
@@ -99,13 +107,22 @@ export function MachineStep({
   pulseBusted?: boolean;
   /** Tutorial steps that wait for one specific action. */
   locked?: boolean;
-  /** Show how many tries so far (no limit; until Oct 29, 2026 there were 8). */
+  /**
+   * Show how many different tries so far (no limit; until Oct 29, 2026 there
+   * were 8). Typing the same thing again shows its answer but isn't a new try.
+   */
   countTries?: boolean;
+  /** Rules the student tapped in the request: underlined in the request bar. */
+  tagged?: string[];
 }) {
   const [values, setValues] = useState<Inputs>(() => blankInputs(machine));
   const [bustOpen, setBustOpen] = useState(false);
   const [nudge, setNudge] = useState<"hidden" | "shown" | "dismissed">("hidden");
-  const last = tries.at(-1) ?? null;
+  // The try whose answer is on screen: the newest, or an earlier one typed again.
+  const [shownN, setShownN] = useState<number | null>(null);
+  const shown = (shownN !== null ? tries.find((t) => t.n === shownN) : null) ?? tries.at(-1) ?? null;
+  // Holding Enter sends the same try hundreds of times: log a repeat once per run of them.
+  const lastRepeat = useRef<number | null>(null);
 
   useEffect(() => {
     if (nudgeAt == null) return;
@@ -123,6 +140,15 @@ export function MachineStep({
 
   function tryIt() {
     const inputs = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.slice(0, MAX_INPUT)]));
+    const again = tries.find((t) => sameInputs(t.inputs, inputs));
+    if (again) {
+      setShownN(again.n);
+      if (lastRepeat.current !== again.n) logEvent("input_repeat", { n: again.n, inputs });
+      lastRepeat.current = again.n;
+      return;
+    }
+    lastRepeat.current = null;
+    setShownN(null);
     const e = evaluate(machine, inputs, { today: new Date() });
     const t: Try = {
       n: tries.length + 1,
@@ -159,7 +185,8 @@ export function MachineStep({
           values={values}
           onChange={setValues}
           onTry={tryIt}
-          output={last?.output ?? null}
+          output={shown?.output ?? null}
+          tagged={tagged}
           highlightField={highlightField}
           inputTip={guide?.inputTip}
           disabled={locked}
@@ -239,6 +266,7 @@ export function MachineStep({
         <BustedDialog
           machine={machine}
           tries={tries}
+          startAt={shown ? tries.indexOf(shown) : tries.length - 1}
           isNewKind={isNewKind}
           guide={guide}
           onCancel={() => {
@@ -267,9 +295,29 @@ function TryCount({ tries }: { tries: number }) {
 
 // ----------------------------------------------------------- Busted!
 
+/** The three answers to "What's wrong?", in the words students see. */
+export const CLASS_TEXT: Record<BugClass, string> = {
+  loud: "It looks broken",
+  silent: "It doesn't follow the request",
+  unspecified: "The request didn't say, so the AI decided",
+};
+
+/** "it looks broken" / "it breaks the rule “Round up to whole weeks”" / "the request didn't say, so the AI decided". */
+export function classSentence(machine: Machine, cls: BugClass, rule?: string | null): string {
+  if (cls === "silent") return rule ? `it doesn't follow “${ruleText(machine, rule)}”` : "it doesn't follow the request";
+  return CLASS_TEXT[cls].replace(/^It/, "it").replace(/^The/, "the");
+}
+
+/**
+ * Busted!, one question per screen, three steps as before:
+ *   1. Which try broke it?  2. What's wrong?  3. It should say… (for "the
+ *   request didn't say": What would you want it to say?)
+ * The kind of input isn't asked: the log already has it.
+ */
 function BustedDialog({
   machine,
   tries,
+  startAt,
   isNewKind,
   guide,
   onCancel,
@@ -277,41 +325,60 @@ function BustedDialog({
 }: {
   machine: Machine;
   tries: Try[];
-  isNewKind: (kind: Category) => boolean;
+  /** The try on screen when Busted! was tapped. */
+  startAt: number;
+  isNewKind: (kind: Category, decision?: string) => boolean;
   guide?: PracticeGuide;
   onCancel: () => void;
   onDone: (r: BustedResult) => void;
 }) {
   // In practice, start on the try that broke it in a new way, not a later one that worked.
   const [pick, setPick] = useState(() => {
-    const shows = (tr: Try) => (tr.bugKinds ?? (tr.bugKind ? [tr.bugKind] : [])).some(isNewKind);
+    const shows = (tr: Try) => (tr.bugKinds ?? (tr.bugKind ? [tr.bugKind] : [])).some((k) => isNewKind(k));
     const bug = guide ? tries.findLastIndex((tr) => tr.revealsBug && shows(tr)) : -1;
     const any = guide ? tries.findLastIndex((tr) => tr.revealsBug) : -1;
-    return bug >= 0 ? bug : any >= 0 ? any : tries.length - 1;
+    return bug >= 0 ? bug : any >= 0 ? any : startAt;
   });
   const [choosing, setChoosing] = useState(false);
-  // Index into the choices, or "unsure".
+  // Step 2: what the student says is wrong (and which rule, for "doesn't follow").
+  const [cls, setCls] = useState<BugClass | null>(null);
+  const [rule, setRule] = useState<string | null>(null);
+  const [step, setStep] = useState<"what" | "say">("what");
+  // Step 3: index into the choices, or "unsure".
   const [expect, setExpect] = useState<number | "unsure" | null>(null);
-  // Step 2 of 2: "What kind of input broke it?"
-  const [labeling, setLabeling] = useState(false);
-  const [result, setResult] = useState<BustedResult | null>(null);
+  const [result, setResult] = useState<(BustedResult & { message: string; detail: string }) | null>(null);
   const t = tries[pick];
-  // Tries saved before answer choices existed have no `correct`; fall back to what it said.
   const choices = answerChoices(machine, t.inputs, t.output.text);
+  const rules = machine.rules ?? [];
 
-  function submit(label: StudentLabel) {
-    if (expect === null) return;
+  function chooseClass(c: BugClass) {
+    setCls(c);
+    setRule(null);
+    // "Doesn't follow the request" waits for a rule chip.
+    if (c !== "silent" || rules.length === 0) setStep("say");
+  }
+
+  function submit() {
+    if (expect === null || cls === null) return;
     const verdict = verdictFor(t);
-    // An input can show several bugs at once (too long AND has numbers).
-    // Tries saved before bugKinds existed only have bugKind.
+    const right = classify(machine, t);
+    const clsRight = !!right && right.classes.includes(cls) && (cls !== "silent" || rules.length === 0 || (rule !== null && right.rules.includes(rule)));
     const kinds = verdict === "real" ? (t.bugKinds ?? (t.bugKind ? [t.bugKind] : [])) : [];
-    // The bug the student named, if the input really shows it; else the first one.
-    const named = kinds.filter((k) => labelsFor(k, t.categories, machine).includes(label));
-    const kind = named.find(isNewKind) ?? named[0] ?? kinds.find(isNewKind) ?? kinds[0] ?? null;
-    const counted = verdict === "real" && kind !== null && isNewKind(kind);
+    // An AI choice the request didn't cover counts once it's called that.
+    const decision = verdict !== "real" && right?.decision && cls === "unspecified" ? right.decision : null;
+    // One input can show two bugs: credit the one the answer points at, if it's new.
+    const loud = bugVisibility(t.output.text) === "loud";
+    const fits = (k: Category) => {
+      const b = machine.bugs.find((x) => x.kind === k);
+      const c: BugClass = loud ? "loud" : b?.rule ? "silent" : "unspecified";
+      return c === cls && (c !== "silent" || b?.rule === rule);
+    };
+    const kind: Category | null =
+      kinds.find((k) => fits(k) && isNewKind(k)) ?? kinds.find((k) => isNewKind(k)) ?? kinds[0] ?? (decision ? "decided" : null);
+    const counted = kind !== null && isNewKind(kind, decision ?? undefined);
+    const trueClass: BugClass | null = right?.classes[0] ?? null;
     const classifierLabel = labelFor(verdict === "real" ? t.bugKind : null, t.categories, machine);
-    const classifierLabels = [...new Set(kinds.map((k) => labelFor(k, t.categories, machine)))];
-    const agrees = kinds.length ? named.length > 0 : label === classifierLabel;
+    const unspecifiedAnswer = cls === "unspecified";
     logEvent("busted", {
       input_n: t.n,
       inputs: t.inputs,
@@ -319,28 +386,63 @@ function BustedDialog({
       expected_options: choices.options,
       expected_choice: expect === "unsure" ? null : choices.options[expect],
       expected_unsure: expect === "unsure",
-      expected_correct: expect !== "unsure" && choices.correct.includes(expect),
+      // "What would you want it to say?" has no wrong answer.
+      expected_correct: unspecifiedAnswer && right?.classes.includes("unspecified") ? null : expect !== "unsure" && choices.correct.includes(expect),
       expected_right_options: choices.correct.map((i) => choices.options[i]),
-      student_label: label,
-      // The first rule the correct version checks, and every bug the input shows.
+      // The input-kind question was dropped in Dec 2026 ("What's wrong?" took its place).
+      student_label: null,
       classifier_label: classifierLabel,
-      classifier_labels: classifierLabels,
-      // Agrees if the student named any bug this input really shows.
-      label_agreement: classifierLabel === null ? null : agrees,
+      classifier_labels: [...new Set(kinds.map((k) => labelFor(k, t.categories, machine)))],
+      label_agreement: null,
       verdict,
       bug_kind: kind,
       bug_kinds: kinds,
+      decision,
       counted,
-      // Busted! on the app's vague refusal ("Invalid input"): Debatable, counted apart.
-      unclear_message: t.unclearMessage === true,
+      unclear_message: false,
+      student_class: cls,
+      student_rule: rule,
+      correct_classes: right?.classes ?? [],
+      correct_rules: right?.rules ?? [],
+      class_correct: clsRight,
     });
-    setResult({ verdict, kind, inputs: t.inputs, counted, labelAgrees: agrees });
+    logEvent("bug_classified", {
+      input_n: t.n,
+      inputs: t.inputs,
+      output_shown: t.output.text,
+      choice: cls,
+      rule,
+      correct_classes: right?.classes ?? [],
+      correct_rules: right?.rules ?? [],
+      correct: clsRight,
+      verdict,
+      bug_kind: kind,
+      decision: right?.decision ?? null,
+    });
+    if (verdict === "debatable")
+      logEvent("debatable_vote", { input_n: t.n, inputs: t.inputs, unclear_message: false, vote: expect === "unsure" ? "unsure" : choices.options[expect] });
+
+    const about = right?.decision ? (machine.decisions?.find((d) => d.id === right.decision)?.about ?? "what to do here") : null;
+    const label = kind && kind !== "decided" ? withArticle(bugLabel(machine, kind)) : "";
+    let message: string;
+    let detail = "";
+    if (verdict === "real") {
+      message = !counted ? `You already found ${label} bug. Try a different kind of input!` : clsRight ? `Yes! That's ${label} bug.` : `Busted! That's ${label} bug.`;
+      if (counted)
+        detail = clsRight ? `And you're right: ${classSentence(machine, cls, rule)}.` : `What's wrong: ${classSentence(machine, trueClass ?? "loud", right?.rules[0])}.`;
+    } else if (about) {
+      message = decision ? `Yes! The request didn't say ${about}.` : "That answer follows the request.";
+      detail = decision ? "So the AI decided. That's a “who decided?” find." : `But the request didn't say ${about}, so the AI decided. Next time, pick “The request didn't say”.`;
+    } else {
+      message = "That one works the way the request says. Keep testing!";
+    }
+    setResult({ verdict, kind, inputs: t.inputs, counted, labelAgrees: clsRight, decision: decision ?? undefined, cls: trueClass ?? undefined, clsRight, message, detail });
   }
 
   /**
    * Busted! on the app's vague refusal ("Invalid input"). Saying no was right,
-   * so "It should say" and "What kind broke it?" don't fit: just ask if the
-   * message is clear. Debatable, counted apart, never scored.
+   * so "What's wrong?" doesn't fit: just ask if the message is clear.
+   * Debatable, counted apart, never scored.
    */
   function voteUnclear(vote: string) {
     const verdict = verdictFor(t);
@@ -367,84 +469,67 @@ function BustedDialog({
     onDone({ verdict, kind: null, inputs: t.inputs, counted: false, labelAgrees: false });
   }
 
+  const cancel = (
+    <button type="button" onClick={onCancel} className="min-h-12 shrink-0 rounded-full px-4 text-lg font-bold text-ink-soft hover:bg-paper">
+      ✕ Cancel
+    </button>
+  );
+
   if (result) {
-    const bug = result.kind ? withArticle(bugLabel(machine, result.kind)) : "";
-    const message =
-      guide && result.verdict === "real" && !result.counted
-        ? "You already found that kind. Try a different kind of input!"
-        : result.verdict === "real"
-        ? result.labelAgrees
-          ? `Yes, ${bug} bug!`
-          : `We'd call that ${bug} bug.`
-        : "That one works the way the request says. Keep testing!";
-
-    // No right answer: explain why in plain words, then ask what the student thinks (not scored).
-    if (result.verdict === "debatable") {
-      const choices = [
-        { id: "should_work", text: "It should work" },
-        { id: "should_say_no", text: "It should say no" },
-        { id: "unsure", text: "Not sure" },
-      ];
-      return (
-        <Modal label="Busted result">
-          <div className="flex flex-col items-center gap-4 py-2 text-center">
-            <p className="text-3xl leading-snug font-bold">There&apos;s no right answer for this one.</p>
-            {machine.request && (
-              <p className="rounded-2xl bg-amber-soft px-4 py-2 text-xl">
-                <span className="font-bold">Request:</span> &ldquo;{machine.request}&rdquo;
-              </p>
-            )}
-            <p className="text-2xl leading-snug">{debatableReason(machine, t.inputs)} What do you think?</p>
-            <div className="flex flex-wrap justify-center gap-3">
-              {choices.map((c) => (
-                <BigButton
-                  key={c.id}
-                  variant={c.id === "unsure" ? "secondary" : "primary"}
-                  onClick={() => {
-                    logEvent("debatable_vote", { input_n: t.n, inputs: t.inputs, unclear_message: false, vote: c.id });
-                    onDone(result);
-                  }}
-                >
-                  {c.text}
-                </BigButton>
-              ))}
-            </div>
-          </div>
-        </Modal>
-      );
-    }
-
     return (
       <Modal label="Busted result">
-        <div className="flex flex-col items-center gap-5 py-2 text-center">
-          <p className="text-3xl leading-snug font-bold">{message}</p>
+        <div className="flex flex-col items-center gap-4 py-2 text-center">
+          <p className="text-3xl leading-snug font-bold">{result.message}</p>
+          {result.detail && <p className="text-2xl leading-snug">{result.detail}</p>}
           <BigButton onClick={() => onDone(result)}>{guide?.finishing && result.verdict === "real" && result.counted ? "Done with practice →" : "Keep testing"}</BigButton>
         </div>
       </Modal>
     );
   }
 
-  if (labeling) {
+  const tryCard = (
+    <div className="flex items-center gap-3 rounded-2xl border-4 border-danger/40 bg-danger/5 px-4 py-2">
+      <p className="flex-1 text-xl">
+        <span className="font-bold"><Spaced>{describeInputs(machine, t.inputs)}</Spaced></span> →{" "}
+        <span className="break-words whitespace-pre-wrap"><Spaced>{shownText(t.output.text)}</Spaced></span>
+      </p>
+      {step === "what" && tries.length > 1 && (
+        <button type="button" onClick={() => setChoosing(true)} className="min-h-11 rounded-full px-3 text-base font-bold text-teal underline">
+          Pick another try
+        </button>
+      )}
+    </div>
+  );
+
+  if (step === "say") {
+    const want = cls === "unspecified";
     return (
-      <Modal label="Busted: what kind">
-        <div className="flex flex-col gap-4">
+      <Modal label="Busted: it should say">
+        <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-2xl font-bold">What kind of input broke it?</h2>
-            <button type="button" onClick={onCancel} className="min-h-12 rounded-full px-4 text-lg font-bold text-ink-soft hover:bg-paper">
-              ✕ Cancel
-            </button>
+            <h2 className="text-2xl font-bold">{want ? "What would you want it to say?" : "It should say…"}</h2>
+            {cancel}
           </div>
-          <p className="text-xl">
-            <span className="font-bold"><Spaced>{describeInputs(machine, t.inputs)}</Spaced></span>
-          </p>
-          {guide && <Bubble point="down" className="text-lg!">{guide.kindTip(t)}</Bubble>}
+          {tryCard}
+          {guide && <Bubble point="down" className="text-lg!">{guide.answerTip(t)}</Bubble>}
+          {[t.output.text, ...choices.options, ...Object.values(t.inputs)].some((x) => shownText(x).includes(SPACE_MARK)) && (
+            <p className="-mt-1 text-base text-ink-soft">
+              <SpaceBox /> means a space.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2">
-            {studentLabels(machine).map((l) => (
-              <OptionButton key={l.id} onClick={() => submit(l.id)}>
-                {l.text}
+            {choices.options.map((o, i) => (
+              <OptionButton key={o} selected={expect === i} onClick={() => setExpect(i)}>
+                <span className="break-words whitespace-pre-wrap"><Spaced>{shownText(o)}</Spaced></span>
               </OptionButton>
             ))}
+            <OptionButton selected={expect === "unsure"} onClick={() => setExpect("unsure")}>
+              I&apos;m not sure
+            </OptionButton>
           </div>
+          <BigButton onClick={submit} disabled={expect === null} className="self-end">
+            Done →
+          </BigButton>
         </div>
       </Modal>
     );
@@ -452,12 +537,10 @@ function BustedDialog({
 
   return (
     <Modal label="Busted">
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-2xl font-bold">Which try broke it?</h2>
-          <button type="button" onClick={onCancel} className="min-h-12 rounded-full px-4 text-lg font-bold text-ink-soft hover:bg-paper">
-            ✕ Cancel
-          </button>
+          {cancel}
         </div>
 
         {choosing ? (
@@ -470,6 +553,8 @@ function BustedDialog({
                     selected={i === pick}
                     onClick={() => {
                       setPick(i);
+                      setCls(null);
+                      setRule(null);
                       setExpect(null);
                       setChoosing(false);
                     }}
@@ -481,17 +566,7 @@ function BustedDialog({
             })}
           </ol>
         ) : (
-          <div className="flex items-center gap-3 rounded-2xl border-4 border-danger/40 bg-danger/5 px-4 py-3">
-            <p className="flex-1 text-xl">
-              <span className="font-bold"><Spaced>{describeInputs(machine, t.inputs)}</Spaced></span> →{" "}
-              <span className="break-words whitespace-pre-wrap"><Spaced>{shownText(t.output.text)}</Spaced></span>
-            </p>
-            {tries.length > 1 && (
-              <button type="button" onClick={() => setChoosing(true)} className="min-h-11 rounded-full px-3 text-base font-bold text-teal underline">
-                Pick another try
-              </button>
-            )}
-          </div>
+          tryCard
         )}
 
         {t.unclearMessage ? (
@@ -507,28 +582,39 @@ function BustedDialog({
             </div>
           </div>
         ) : (
-          <>
-        {guide && <Bubble point="down" className="text-lg!">{guide.answerTip(t)}</Bubble>}
-        <h3 className="text-2xl font-bold">It should say…</h3>
-        {[t.output.text, ...choices.options, ...Object.values(t.inputs)].some((x) => shownText(x).includes(SPACE_MARK)) && (
-          <p className="-mt-2 text-base text-ink-soft">
-            <SpaceBox /> means a space.
-          </p>
-        )}
-        <div className="grid grid-cols-2 gap-2">
-          {choices.options.map((o, i) => (
-            <OptionButton key={o} selected={expect === i} onClick={() => setExpect(i)}>
-              <span className="break-words whitespace-pre-wrap"><Spaced>{shownText(o)}</Spaced></span>
-            </OptionButton>
-          ))}
-          <OptionButton selected={expect === "unsure"} onClick={() => setExpect("unsure")}>
-            I&apos;m not sure
-          </OptionButton>
-        </div>
-        <BigButton onClick={() => setLabeling(true)} disabled={expect === null} className="self-end">
-          Next →
-        </BigButton>
-          </>
+          !choosing && (
+            <>
+              <h3 className="text-2xl font-bold">What&apos;s wrong?</h3>
+              {guide && <Bubble point="down" className="text-lg!">{guide.classTip(t)}</Bubble>}
+              <div className="flex flex-col gap-2">
+                {(["loud", "silent", "unspecified"] as const).map((c) => (
+                  <OptionButton key={c} selected={cls === c} onClick={() => chooseClass(c)}>
+                    {CLASS_TEXT[c]}
+                  </OptionButton>
+                ))}
+              </div>
+              {cls === "silent" && rules.length > 0 && (
+                <div className="flex flex-col gap-2 rounded-2xl bg-amber-soft px-4 py-3">
+                  <p className="text-xl font-bold">Which rule?</p>
+                  <div className="flex flex-wrap gap-2">
+                    {rules.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => {
+                          setRule(r.id);
+                          setStep("say");
+                        }}
+                        className="min-h-12 rounded-full border-4 border-teal bg-white px-4 text-xl font-bold text-teal hover:bg-teal hover:text-white"
+                      >
+                        {r.chip ?? r.phrase}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )
         )}
       </div>
     </Modal>

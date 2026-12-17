@@ -34,11 +34,14 @@ export const allowance: Machine = {
     return n === null ? ["$0", "$2"] : [`$${n}`, `$${n + 2}`];
   },
   pseudocode: ["allowance = what you typed, keeping only digits and dots", 'show "$" + allowance × 2'],
+  realLines: [[2], [3]],
+  rules: [{ id: "double", phrase: "doubles my allowance", chip: "Double my allowance" }],
   bugs: [
-    { kind: "wrong_type", example: { allowance: "cat" }, tryThis: "Type a word." },
-    { kind: "empty", example: { allowance: "" }, tryThis: "Leave it empty." },
-    { kind: "spaces_only", example: { allowance: "  " }, tryThis: "Type only spaces." },
-    { kind: "negative", example: { allowance: "-5" }, tryThis: "Try a number below zero, like -5." },
+    { kind: "wrong_type", example: { allowance: "cat" }, tryThis: "Type a word.", rule: "double" },
+    { kind: "empty", example: { allowance: "" }, tryThis: "Leave it empty.", rule: "double" },
+    { kind: "spaces_only", example: { allowance: "  " }, tryThis: "Type only spaces.", rule: "double" },
+    // -5 → $10: the minus sign is deleted, so it isn't -5 doubled.
+    { kind: "negative", example: { allowance: "-5" }, tryThis: "Try a number below zero, like -5.", rule: "double" },
   ],
   // The practice app never reaches the bonus code questions; these keep it complete.
   fixFor: (kind) =>

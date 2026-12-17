@@ -21,6 +21,7 @@ export interface BackupMeta {
   first_name: string;
   last_initial: string;
   student_code: string;
+  class_period?: string;
   machine_order: string[];
   reveal_condition: string;
 }

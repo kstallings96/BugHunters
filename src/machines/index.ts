@@ -4,7 +4,7 @@ import { sale } from "./sale";
 import { savings } from "./savings";
 import { classifyNumberField, classifyTextField, finalize, parseMoney, stableHash } from "./classify";
 import { CATEGORY_LABEL } from "./types";
-import type { BustedVerdict, Category, Context, Evaluation, Inputs, Machine, MachineId, Output } from "./types";
+import type { BugClass, BustedVerdict, Category, Context, Decision, Evaluation, Inputs, KnownBug, Machine, MachineId, Output, RequestRule } from "./types";
 
 export * from "./types";
 export * from "./labels";
@@ -138,3 +138,106 @@ export function bugVisibility(shown: string): "loud" | "silent" {
 
 /** Leaderboard points for a bug: silent ones are harder to notice, so they count double. */
 export const bugPointValue = (shown: string): number => (bugVisibility(shown) === "silent" ? 2 : 1);
+
+// ------------------------------------------------- what's wrong (Busted!)
+
+/** The parts of a try the classifier needs. */
+export interface Tried {
+  inputs: Inputs;
+  output: Output;
+  revealsBug: boolean;
+  bugKind: Category | null;
+  bugKinds?: Category[];
+  debatable: boolean;
+  unclearMessage?: boolean;
+}
+
+/** The AI's choice this try shows, where the request didn't say (cents, a "$" sign...). */
+export function decisionFor(machine: Machine, inputs: Inputs, shown: Output): Decision | null {
+  return machine.decisions?.find((d) => d.applies(inputs, shown)) ?? null;
+}
+
+/**
+ * The right answers to "What's wrong?" for one try. Null when nothing is
+ * (a false alarm), or for the app's vague refusal, which has its own question.
+ *   loud         the answer looks broken ($???, Infinity, blank)
+ *   silent       a normal-looking answer that breaks a rule in the request (rules says which)
+ *   unspecified  the request didn't say, so the AI decided
+ * A broken-looking answer on something the request didn't cover is both
+ * loud and unspecified, so either is right.
+ */
+export interface Classification {
+  classes: BugClass[];
+  /** Rules the try breaks (for silent). */
+  rules: string[];
+  /** The AI's choice it shows, when that's what's wrong (not a bug against the reference). */
+  decision: string | null;
+}
+
+export function classify(machine: Machine, t: Tried): Classification | null {
+  if (t.unclearMessage) return null;
+  if (t.revealsBug) {
+    const kinds = t.bugKinds ?? (t.bugKind ? [t.bugKind] : []);
+    const ruleOf = (k: Category) => machine.bugs.find((b) => b.kind === k)?.rule;
+    const rules = [...new Set(kinds.map(ruleOf).filter((r): r is string => !!r))];
+    const open = kinds.some((k) => !ruleOf(k));
+    const classes: BugClass[] =
+      bugVisibility(t.output.text) === "loud" ? ["loud", ...(open ? (["unspecified"] as const) : [])] : [...(rules.length ? (["silent"] as const) : []), ...(open ? (["unspecified"] as const) : [])];
+    return { classes, rules, decision: null };
+  }
+  const d = decisionFor(machine, t.inputs, t.output);
+  if (d) return { classes: ["unspecified"], rules: [], decision: d.id };
+  if (t.debatable) return { classes: ["unspecified"], rules: [], decision: "other" };
+  return null;
+}
+
+/** How a known bug usually shows (from its example), for grouping the reveal and the teacher view. */
+export function classOfBug(machine: Machine, bug: KnownBug, ctx: Context = { today: new Date() }): BugClass {
+  const e = evaluate(machine, bug.example, ctx);
+  if (bugVisibility(e.buggy.text) === "loud") return "loud";
+  return bug.rule ? "silent" : "unspecified";
+}
+
+/** "Discounts go from 0% to 100%" for a rule id. */
+export function ruleText(machine: Machine, id: string): string {
+  const r = machine.rules?.find((x) => x.id === id);
+  return r ? (r.chip ?? r.phrase) : id;
+}
+
+/** Where each rule sits in the request (case-insensitive), for tapping and underlining. */
+export function ruleSpans(text: string, rules: RequestRule[]): { start: number; end: number; rule: string }[] {
+  const lower = text.toLowerCase();
+  return rules
+    .map((r) => {
+      const start = lower.indexOf(r.phrase.toLowerCase());
+      return start < 0 ? null : { start, end: start + r.phrase.length, rule: r.id };
+    })
+    .filter((s): s is { start: number; end: number; rule: string } => s !== null)
+    .sort((a, b) => a.start - b.start);
+}
+
+/**
+ * The request cut into tappable phrases: each rule is one, and the text
+ * between rules is cut at sentence and comma breaks, so there are phrases
+ * that aren't rules too (tapping only the rules has to be a choice).
+ */
+export function requestPhrases(text: string, rules: RequestRule[]): { text: string; rule: string | null }[] {
+  const out: { text: string; rule: string | null }[] = [];
+  const plain = (s: string) => {
+    for (const piece of s.split(/(?<=[.,?!])\s+/)) if (piece.trim()) out.push({ text: piece.trim(), rule: null });
+  };
+  let at = 0;
+  for (const span of ruleSpans(text, rules)) {
+    if (span.start < at) continue;
+    plain(text.slice(at, span.start));
+    out.push({ text: text.slice(span.start, span.end), rule: span.rule });
+    at = span.end;
+  }
+  plain(text.slice(at));
+  // A lone "." after a rule reads oddly as its own phrase: stick it back on.
+  return out.reduce<typeof out>((acc, p) => {
+    if (/^[.,?!]+$/.test(p.text) && acc.length) acc[acc.length - 1] = { ...acc[acc.length - 1], text: acc[acc.length - 1].text + p.text };
+    else acc.push(p);
+    return acc;
+  }, []);
+}

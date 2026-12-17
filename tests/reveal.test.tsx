@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MachineReveal } from "@/components/student/Reveal";
+import { AfterApp } from "@/components/student/Reveal";
 import type { BustedBug } from "@/lib/types";
 
 const logged: { type: string; payload: Record<string, unknown> }[] = [];
@@ -21,7 +21,7 @@ describe("missed-bug reveal", () => {
   });
 
   it("one app: found kinds checked, hiding kinds with an example, and the AI's own tests", () => {
-    render(<MachineReveal machine="savings" busted={busted} last={false} onNext={() => {}} />);
+    render(<AfterApp machine="savings" busted={busted} last={false} stage="reveal" onStage={() => {}} onLine={() => {}} onNext={() => {}} />);
     expect(screen.getByText(/Zero: you found it!/)).toBeTruthy();
     expect(screen.getByText(/Try \$10 with \$3 a week/)).toBeTruthy();
     expect(screen.queryByText(/Leave the name empty/)).toBeNull(); // other apps' bugs aren't shown
@@ -29,16 +29,17 @@ describe("missed-bug reveal", () => {
     expect(screen.getByText(/Price: 100, Saved per week: 20 → 5 weeks/)).toBeTruthy();
     expect(screen.queryByText("The AI only tried ordinary inputs.")).toBeNull();
     expect(logged[0]).toMatchObject({ type: "reveal_view", payload: { scope: "machine", reveal_machine: "savings", found: ["zero"] } });
-    expect((logged[0].payload.missed as string[]).length).toBe(4);
+    // 4 bugs and 1 AI choice still hiding.
+    expect((logged[0].payload.missed as string[]).length).toBe(5);
   });
 
   it("celebrates finding every bug in an app, only at the reveal", () => {
     const all: BustedBug[] = ["zero", "negative", "wrong_type", "rounding", "special"].map((kind) => ({ machine: "savings", kind: kind as BustedBug["kind"], inputs: {} }));
-    render(<MachineReveal machine="savings" busted={all} last={false} onNext={() => {}} />);
+    render(<AfterApp machine="savings" busted={all} last={false} stage="reveal" onStage={() => {}} onLine={() => {}} onNext={() => {}} />);
     expect(screen.getByText("You found every bug the AI left in Savings Planner!")).toBeTruthy();
     expect(logged[0].payload).toMatchObject({ all_found: true });
     cleanup();
-    render(<MachineReveal machine="savings" busted={busted} last={false} onNext={() => {}} />);
+    render(<AfterApp machine="savings" busted={busted} last={false} stage="reveal" onStage={() => {}} onLine={() => {}} onNext={() => {}} />);
     expect(screen.queryByText(/You found every bug/)).toBeNull();
   });
 });

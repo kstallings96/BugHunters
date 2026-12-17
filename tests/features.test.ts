@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { codeNames, codeParts } from "@/components/student/Screens";
-import { bugPointsFor, codeQuestions, MAX_CODE_QUESTIONS, measuredBugs, progressStage } from "@/components/student/state";
+import { bugPointsFor, lineAnswer, lineQuestionFor, linePoints, measuredBugs, progressStage } from "@/components/student/state";
+import { AI_SOURCE } from "@/machines/ai/source";
 import { dayKey } from "@/config/study";
 import { INTAKE } from "@/config/survey";
 import { hasBadWords } from "@/lib/clean";
@@ -15,39 +16,57 @@ import { evaluate, MACHINES, type MachineId } from "@/machines";
 
 const bug = (machine: BustedBug["machine"], kind: BustedBug["kind"]): BustedBug => ({ machine, kind, inputs: {} });
 
-describe("code questions", () => {
-  const order: MachineId[] = ["savings", "sale", "monster"];
-  it("asks about at most 3 bugs: found ones first, one per app", () => {
-    const busted = [bug("savings", "zero"), bug("savings", "negative"), bug("sale", "empty"), bug("monster", "empty"), bug("raffle", "off_by_one")];
-    const qs = codeQuestions(busted, order);
-    expect(qs).toHaveLength(MAX_CODE_QUESTIONS);
-    expect(qs.map((q) => q.bug.machine)).toEqual(["savings", "sale", "monster"]);
-    expect(qs.every((q) => q.found)).toBe(true);
+describe("line question after each app", () => {
+  it("asks about a bug the student found there (a bug before an AI choice)", () => {
+    const busted: BustedBug[] = [{ ...bug("sale", "decided"), decision: "cents" }, bug("sale", "empty"), bug("savings", "zero")];
+    expect(lineQuestionFor("sale", busted)).toMatchObject({ machine: "sale", kind: "empty", found: true });
+    expect(lineQuestionFor("savings", busted)).toMatchObject({ kind: "zero", found: true });
   });
-  it("fills in with bugs the student missed, using their example inputs", () => {
-    const qs = codeQuestions([bug("sale", "empty")], order);
-    expect(qs.map((q) => [q.bug.machine, q.found])).toEqual([
-      ["sale", true],
-      ["savings", false],
-      ["sale", false],
-    ]);
-    expect(qs[1].bug.inputs).toEqual(MACHINES.savings.bugs[0].example);
+  it("asks about a missed bug, with its example input, when none were found", () => {
+    const q = lineQuestionFor("monster", []);
+    expect(q.found).toBe(false);
+    expect(q.inputs).toEqual(MACHINES.monster.bugs[0].example);
   });
-  it("still has questions when no bugs were found", () => {
-    const qs = codeQuestions([], order);
-    expect(qs).toHaveLength(3);
-    expect(qs.every((q) => !q.found)).toBe(true);
+  it("an AI choice points at its own line", () => {
+    const q = lineQuestionFor("sale", [{ ...bug("sale", "decided"), decision: "cents" }]);
+    expect(lineAnswer(q)).toMatchObject({ ask: "wrong", lines: [MACHINES.sale.decisions!.find((d) => d.id === "cents")!.line] });
+  });
+  it("a missing check accepts any line it can go after", () => {
+    const a = lineAnswer({ machine: "monster", kind: "empty", inputs: { name: "" } });
+    expect(a.ask).toBe("missing");
+    expect(a.lines.length).toBeGreaterThan(0);
+    expect(a.lines.every((l) => l >= 1 && l <= MACHINES.monster.pseudocode.length)).toBe(true);
+  });
+  it("every bug and AI choice has a hint and a line on screen", () => {
+    for (const id of ["savings", "sale", "monster"] as const) {
+      const m = MACHINES[id];
+      for (const b of m.bugs) {
+        expect(b.hint, `${id} ${b.kind}`).toBeTruthy();
+        const a = lineAnswer({ machine: id, kind: b.kind, inputs: b.example });
+        for (const l of a.lines) expect(l >= 1 && l <= m.pseudocode.length, `${id} ${b.kind}`).toBe(true);
+      }
+      for (const d of m.decisions ?? []) expect(d.line >= 1 && d.line <= m.pseudocode.length).toBe(true);
+    }
+  });
+  it("2 points right on the first tap, 1 after the hint, 0 after two misses", () => {
+    expect(linePoints([2], [2])).toBe(2);
+    expect(linePoints([1, 2], [2])).toBe(1);
+    expect(linePoints([1, 3], [2])).toBe(0);
+    expect(linePoints([1], [2])).toBe(0);
+    // A missing check: any of the lines it can go after.
+    expect(linePoints([3], [1, 2, 3])).toBe(2);
+  });
+  it("real code lines exist for every plain-language line", () => {
+    for (const m of Object.values(MACHINES)) {
+      if (!m.realLines) continue;
+      expect(m.realLines).toHaveLength(m.pseudocode.length);
+      const n = (AI_SOURCE[m.id] ?? "").split("\n").length;
+      for (const l of [...m.realLines.flat(), ...(m.plantedLines ?? [])]) expect(l >= 1 && l <= n, `${m.id} ${l}`).toBe(true);
+    }
   });
   it("every known bug's example really shows that bug", () => {
     for (const m of Object.values(MACHINES))
       for (const b of m.bugs) expect(evaluate(m, b.example, { today: new Date() }).bugKinds).toContain(b.kind);
-  });
-  it("mixes in a wrong-line question when every pick is a missing check", () => {
-    const allMissing = [bug("sale", "empty"), bug("monster", "empty"), bug("sale", "negative")];
-    const qs = codeQuestions(allMissing, order);
-    const types = qs.map((q) => MACHINES[q.bug.machine as MachineId].fixFor(q.bug.kind, q.bug.inputs).type);
-    expect(types).toContain("wrong_line");
-    expect(qs.slice(0, 2).every((q) => q.found)).toBe(true);
   });
   it("every missing check has spots inside the code where it works", () => {
     for (const m of Object.values(MACHINES))
@@ -107,13 +126,12 @@ describe("code questions", () => {
 });
 
 describe("progress bar", () => {
-  it("moves through questions, practice, the three apps, done", () => {
+  it("moves through questions, practice, the three apps, done (no separate Code stage)", () => {
     expect(progressStage("intake_ai", 0)).toBe(0);
     expect(progressStage("tutorial", 0)).toBe(1);
     expect(progressStage("briefing", 0)).toBe(2);
     expect(progressStage("between", 2)).toBe(4);
-    expect(progressStage("code", 2)).toBe(5);
-    expect(progressStage("end", 2)).toBe(6);
+    expect(progressStage("end", 2)).toBe(5);
   });
 });
 

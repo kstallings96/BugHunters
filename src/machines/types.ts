@@ -24,7 +24,9 @@ export type Category =
   /** Bug kind only (never an input category): a typical input, rounded the wrong way. */
   | "rounding"
   /** Bug kind only: the bonus raffle's last name never wins. */
-  | "off_by_one";
+  | "off_by_one"
+  /** Found kind only: a choice the request left to the AI (a Decision, by id). */
+  | "decided";
 
 /** Student-facing names, e.g. "Busted! You found a Zero bug". */
 export const CATEGORY_LABEL: Record<Category, string> = {
@@ -43,6 +45,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   out_of_range: "Out of range",
   rounding: "Rounding",
   off_by_one: "Off by one",
+  decided: "The AI decided",
 };
 
 /** "a Zero bug", "an Out of range bug". */
@@ -66,7 +69,47 @@ export interface KnownBug {
   example: Inputs;
   /** "Try $0 a week." */
   tryThis: string;
+  /**
+   * The request rule this bug breaks (a `rules` id). Absent: the request
+   * doesn't say, so the AI decided ("who decided?"). An answer that looks
+   * broken is a loud bug either way.
+   */
+  rule?: string;
+  /** For "Which line made this bug?": one nudge after a wrong first tap. */
+  hint?: string;
 }
+
+/** A rule in the request: a phrase students can tap, and the chip text in Busted!. */
+export interface RequestRule {
+  id: string;
+  /** Exactly as it appears in the prompt (any case). */
+  phrase: string;
+  /** Shorter text for the Busted! chip, if the phrase is long. */
+  chip?: string;
+}
+
+/**
+ * Something the request doesn't cover, where the AI made a choice that
+ * isn't a bug against the reference ("whether prices show cents"). Found
+ * only by calling it "The request didn't say".
+ */
+export interface Decision {
+  id: string;
+  /** "whether prices show cents": finishes "The request didn't say …". */
+  about: string;
+  /** Does this try show the AI's choice? */
+  applies: (inputs: Inputs, shown: Output) => boolean;
+  example: Inputs;
+  tryThis: string;
+  /** The line of pseudocode where the AI made the choice. */
+  line: number;
+  /** One way the line could read instead (shown after the fix prompt). */
+  fix: string;
+  hint: string;
+}
+
+/** What's wrong with a try, as students classify it in Busted!. */
+export type BugClass = "loud" | "silent" | "unspecified";
 
 /** Raw text of every field, exactly as typed (never pre-trimmed). */
 export type Inputs = Record<string, string>;
@@ -99,6 +142,10 @@ export interface Machine {
   prompt: string;
   /** Every kind of bug this machine has, for the missed-bug reveal. */
   bugs: KnownBug[];
+  /** The rules in the request (2 or 3), tapped before testing and offered in Busted!. */
+  rules?: RequestRule[];
+  /** Choices the request left to the AI that aren't bugs ("who decided?"). */
+  decisions?: Decision[];
   /** Bug names that read better for this machine ("Has numbers" for a name). */
   labels?: Partial<Record<Category, string>>;
   fields: Field[];
@@ -134,8 +181,15 @@ export interface Machine {
   goodInputs?: Inputs;
   /** The message for each rule, for a one-box input that breaks several (a long name with numbers). */
   ruleMessages?: Partial<Record<Category, string>>;
-  /** Bonus "find the guilty line". */
+  /** The code in plain words, one line each (the line question after each app). */
   pseudocode: string[];
+  /**
+   * "Show real code": for each pseudocode line, its lines in the AI's
+   * JavaScript as shown (src/machines/ai/source.ts, counted from 1).
+   */
+  realLines?: number[][];
+  /** Lines of that JavaScript the research team changed (planted bugs). */
+  plantedLines?: number[];
   /** How to fix this bug: a line that's wrong, or a line that's missing. */
   fixFor: (kind: Category, inputs: Inputs) => Fix;
 }

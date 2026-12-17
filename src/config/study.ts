@@ -14,6 +14,13 @@ export interface StudySettings {
   nudgeSeconds: number;
   /** Used to decide what "today" means when resuming a session by name. */
   timeZone: string;
+  /**
+   * Ask for a first name and last initial? Off (NAME_LOGIN=off): students
+   * type only their code, and no name is stored anywhere.
+   */
+  nameLogin: boolean;
+  /** Class periods students pick from at login (leaderboard and teacher view are per period). */
+  periods: string[];
 }
 
 function number(value: string | undefined, fallback: number, min: number, max: number): number {
@@ -31,7 +38,24 @@ export function readStudySettings(env: Record<string, string | undefined> = proc
     studentCodes,
     nudgeSeconds: number(env.NUDGE_SECONDS, 300, 30, 3600),
     timeZone: env.SCHOOL_TIMEZONE?.trim() || "America/Chicago",
+    nameLogin: env.NAME_LOGIN?.trim().toLowerCase() !== "off",
+    periods: periodList(env.CLASS_PERIODS),
   };
+}
+
+/** "1,2,3" → ["1","2","3"]; short labels only, so a period can never smuggle anything odd into a path. */
+function periodList(raw: string | undefined): string[] {
+  const list = (raw ?? "1,2,3,4,5,6,7,8")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => /^[A-Za-z0-9 -]{1,12}$/.test(p));
+  return list.length ? [...new Set(list)] : ["1"];
+}
+
+/** The period as offered at login, or null if it isn't one of them. */
+export function periodAllowed(raw: unknown, settings: Pick<StudySettings, "periods">): string | null {
+  if (typeof raw !== "string") return null;
+  return settings.periods.find((p) => p === raw.trim()) ?? null;
 }
 
 /**

@@ -45,7 +45,15 @@ export type EventType =
   | "quit_open"
   | "quit_cancel"
   | "quit_early"
-  | "debatable_vote";
+  | "debatable_vote"
+  // Dec 2026 (fall week): the same input typed again; tapping rules in the
+  // request; "What's wrong?"; the line question and fix prompt after each app.
+  | "input_repeat"
+  | "request_rules_tagged"
+  | "bug_classified"
+  | "code_line_pick"
+  | "real_code_toggle"
+  | "fix_prompt";
 
 let queue: EventQueue | null = null;
 let session: ClientSession | null = null;
@@ -129,6 +137,7 @@ export function beginSession(s: ClientSession, publicKey: string | null = null):
     first_name: s.firstName,
     last_initial: s.lastInitial,
     student_code: s.studentCode,
+    class_period: s.classPeriod,
     machine_order: s.machineOrder,
     reveal_condition: s.revealCondition,
   });

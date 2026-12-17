@@ -10,6 +10,11 @@ export interface StudentName {
   lastInitial: string;
 }
 
+/** Code-only login (NAME_LOGIN=off): no name is asked for or stored. */
+export const NO_NAME: StudentName = { firstName: "", lastInitial: "" };
+
+export const hasName = (n: StudentName): boolean => n.firstName !== "";
+
 // Letters from any language, plus spaces, hyphens and apostrophes inside a
 // name ("Mary Jo", "Ana-Lucía", "D'Andre").
 const FIRST_NAME = /^\p{L}[\p{L}\p{M} '’-]{0,39}$/u;

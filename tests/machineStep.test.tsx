@@ -51,12 +51,17 @@ function tryIt(...values: string[]) {
   click(/Try it/);
 }
 
-/** Busted! on the latest try: pick an "It should say" answer, then a label. */
-function bust(expect: RegExp = /not sure/, label = "Something else") {
+const LOUD = "It looks broken";
+const SILENT = "It doesn't follow the request";
+const DIDNT_SAY = "The request didn't say, so the AI decided";
+
+/** Busted! on the latest try: What's wrong? (and the rule), then It should say…, then Done. */
+function bust(what: string, rule: string | null = null, say: RegExp = /not sure/) {
   click(/^💥 Busted!$/);
-  fireEvent.click(screen.getByRole("button", { name: expect }));
-  click(/Next/);
-  fireEvent.click(screen.getByRole("button", { name: label }));
+  click(what);
+  if (rule) click(rule);
+  fireEvent.click(screen.getByRole("button", { name: say }));
+  click(/Done/);
 }
 
 describe("a machine", () => {
@@ -98,44 +103,75 @@ describe("a machine", () => {
     expect((screen.getByRole("button", { name: /^💥 Busted!$/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("a real bug: names the kind and counts it once per kind", () => {
+  it("a loud bug, called “looks broken”: right, counted once per kind", () => {
     const t = setup();
     tryIt("20", "0");
-    bust(/not sure/, "Zero");
-    expect(screen.getByText("Yes, a Zero bug!")).toBeTruthy();
+    bust(LOUD);
+    expect(screen.getByText("Yes! That's a Zero bug.")).toBeTruthy();
     expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({
       verdict: "real",
       bug_kind: "zero",
       counted: true,
       expected_unsure: true,
-      student_label: "zero",
-      classifier_label: "zero",
-      label_agreement: true,
+      student_class: "loud",
+      class_correct: true,
     });
+    expect(logged.find((e) => e.type === "bug_classified")?.payload).toMatchObject({ choice: "loud", correct: true, verdict: "real" });
     click("Keep testing");
     tryIt("50", "0");
-    bust(/not sure/, "Negative");
-    expect(screen.getByText("We'd call that a Zero bug.")).toBeTruthy();
-    expect(screen.queryByText(/different kind/)).toBeNull();
+    bust(LOUD);
+    expect(screen.getByText(/You already found a Zero bug/)).toBeTruthy();
     expect(t.busted).toHaveLength(1);
+  });
+
+  it("a silent bug needs the right rule for the point, but counts either way", () => {
+    const t = setup();
+    tryIt("10", "3");
+    bust(SILENT, "How many weeks to save");
+    expect(screen.getByText(/^Busted! That's a/)).toBeTruthy();
+    expect(screen.getByText("What's wrong: it doesn't follow “Round up to whole weeks”.")).toBeTruthy();
+    click("Keep testing");
+    expect(logged.find((e) => e.type === "bug_classified")?.payload).toMatchObject({ choice: "silent", rule: "weeks", correct_rules: ["round"], correct: false });
+    expect(t.busted).toHaveLength(1);
+    cleanup();
+    logged.length = 0;
+    setup();
+    tryIt("10", "3");
+    bust(SILENT, "Round up to whole weeks");
+    expect(screen.getByText(/^Yes! That's a/)).toBeTruthy();
+    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ class_correct: true, student_rule: "round" });
   });
 
   it("a false alarm gets a friendly message", () => {
     setup();
     tryIt("20", "5");
-    bust(/^4 weeks$/);
+    bust(LOUD, null, /^4 weeks$/);
     expect(screen.getByText("That one works the way the request says. Keep testing!")).toBeTruthy();
-    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ verdict: "false_alarm", classifier_label: null, label_agreement: null });
+    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ verdict: "false_alarm", counted: false, class_correct: false });
   });
 
-  it("a debatable case (a hyphenated monster name) is never a bug", () => {
-    setup({ machine: "monster" });
+  it("an AI choice (a hyphen in a monster name) counts as a find when called “the request didn't say”", () => {
+    const t = setup({ machine: "monster" });
     tryIt("Mega-Bob");
-    bust(/not sure/);
-    expect(screen.getByText("There's no right answer for this one.")).toBeTruthy();
-    expect(screen.getByText(/The request doesn't say if a name can have a "-"/)).toBeTruthy();
-    click("It should say no");
-    expect(logged.find((e) => e.type === "debatable_vote")?.payload).toMatchObject({ unclear_message: false, vote: "should_say_no" });
+    click(/^💥 Busted!$/);
+    click(DIDNT_SAY);
+    expect(screen.getByText("What would you want it to say?")).toBeTruthy();
+    click(/not sure/);
+    click(/Done/);
+    expect(screen.getByText(/^Yes! The request didn't say/)).toBeTruthy();
+    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ verdict: "debatable", bug_kind: "decided", decision: "marks", counted: true, class_correct: true });
+    click("Keep testing");
+    expect(t.busted.map((b) => b.kind)).toEqual(["decided"]);
+  });
+
+  it("an AI choice called a bug isn't counted, and says why", () => {
+    const t = setup({ machine: "monster" });
+    tryIt("Mega-Bob");
+    bust(LOUD);
+    expect(screen.getByText("That answer follows the request.")).toBeTruthy();
+    expect(screen.getByText(/Next time, pick/)).toBeTruthy();
+    click("Keep testing");
+    expect(t.busted).toHaveLength(0);
   });
 
   it("the monster shows its name, and a blank answer reads (blank)", () => {
@@ -143,48 +179,22 @@ describe("a machine", () => {
     tryIt("");
     expect(screen.getByLabelText("A monster with no name")).toBeTruthy();
     click(/^💥 Busted!$/);
+    click(LOUD);
     expect(screen.getByRole("button", { name: "(blank)" })).toBeTruthy();
   });
 
-  it("an input with two bugs credits the one the student names", () => {
+  it("an input with two bugs credits the one the answer points at", () => {
     const t = setup({ machine: "monster" });
     tryIt("Grizzlemonster22");
-    bust(/not sure/, "Too long");
-    expect(screen.getByText("Yes, a Too long bug!")).toBeTruthy();
-    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({
-      bug_kind: "very_long",
-      bug_kinds: ["wrong_type", "very_long"],
-      label_agreement: true,
-      counted: true,
-    });
+    bust(SILENT, "Up to 12 letters");
+    expect(screen.getByText(/^Yes! That's a Too long bug/)).toBeTruthy();
+    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ bug_kind: "very_long", bug_kinds: ["wrong_type", "very_long"], counted: true, class_correct: true });
     // The numbers bug is still there to find, with this same input.
     click("Keep testing");
-    bust(/not sure/, "Has numbers");
-    expect(screen.getByText("Yes, a Has numbers bug!")).toBeTruthy();
+    bust(DIDNT_SAY);
+    expect(screen.getByText(/^Yes! That's a Has numbers bug/)).toBeTruthy();
     click("Keep testing");
     expect(t.busted.map((b) => b.kind)).toEqual(["very_long", "wrong_type"]);
-  });
-
-  it("2-3 is Symbols, and calling it Not a number also counts", () => {
-    setup({ machine: "sale" });
-    tryIt("2-3", "25");
-    bust(/not sure/, "Symbols ($ % !)");
-    expect(screen.getByText("Yes, a Symbols bug!")).toBeTruthy();
-    cleanup();
-    logged.length = 0;
-    setup({ machine: "sale" });
-    tryIt("2-3", "25");
-    bust(/not sure/, "Not a number");
-    expect(screen.getByText("Yes, a Symbols bug!")).toBeTruthy();
-    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ label_agreement: true, bug_kind: "special" });
-  });
-
-  it("naming neither bug credits the first one", () => {
-    setup({ machine: "monster" });
-    tryIt("Grizzlemonster22");
-    bust(/not sure/, "Blank");
-    expect(screen.getByText("We'd call that a Has numbers bug.")).toBeTruthy();
-    expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ bug_kind: "wrong_type", label_agreement: false });
   });
 
   it("busting the app's vague 'Invalid input' asks if the message is clear enough", () => {
@@ -209,10 +219,11 @@ describe("a machine", () => {
     click(/^💥 Busted!$/);
     click(/Pick another try/);
     fireEvent.click(screen.getByRole("button", { name: /"-20"/ }));
+    click(SILENT);
+    click("How many weeks to save");
     click(/Money can't be below zero/);
-    click(/Next/);
-    click("Negative");
-    expect(screen.getByText("Yes, a Negative bug!")).toBeTruthy();
+    click(/Done/);
+    expect(screen.getByText(/^Yes! That's a Negative bug/)).toBeTruthy();
     expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ input_n: 1, expected_correct: true });
   });
 
@@ -232,6 +243,29 @@ describe("a machine", () => {
     expect(t.onAccept).not.toHaveBeenCalled();
     click("Keep testing");
     expect(screen.queryByText(/Ready for the next app/)).toBeNull();
+  });
+
+  it("typing the same thing again shows its answer but isn't a new try", () => {
+    const t = setup({ countTries: true });
+    tryIt("20", "0");
+    tryIt("10", "5");
+    for (let i = 0; i < 5; i++) tryIt("20", "0");
+    expect(t.tries()).toHaveLength(2);
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.getAllByText("Infinity weeks").length).toBeGreaterThan(0);
+    // Logged once per run of the same input, not once per click.
+    expect(logged.filter((e) => e.type === "input_repeat")).toHaveLength(1);
+    expect(logged.filter((e) => e.type === "input_submit")).toHaveLength(2);
+    tryIt("10", "5");
+    tryIt("20", "0");
+    expect(logged.filter((e) => e.type === "input_repeat")).toHaveLength(3);
+  });
+
+  it("underlines the rules the student tapped in the request", () => {
+    render(
+      <MachineStep machine={MACHINES.savings} tries={[]} onTry={() => {}} isNewKind={() => true} onBusted={() => {}} onAccept={() => {}} nudgeAt={null} onNudge={() => {}} tagged={["round"]} />,
+    );
+    expect([...document.querySelectorAll("u")].map((x) => x.textContent)).toEqual(["Round up to whole weeks"]);
   });
 
   it("counts tries with no limit", () => {

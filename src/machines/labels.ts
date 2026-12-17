@@ -60,6 +60,7 @@ const MAP: Record<Category, StudentLabel | null> = {
   decimal: "something_else",
   rounding: "something_else",
   off_by_one: "exact_limit",
+  decided: null,
   // Below the range reads as negative, above it as too big.
   out_of_range: null,
 };

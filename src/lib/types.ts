@@ -1,4 +1,4 @@
-import type { Category, MachineId } from "@/machines/types";
+import type { BugClass, Category, MachineId } from "@/machines/types";
 
 /** Where a student is. Logged as each event's `step`; `machine` is logged alongside. */
 export type Step =
@@ -24,6 +24,12 @@ export interface BustedBug {
   kind: Category;
   /** The input that showed it, for the bonus "find the guilty line". */
   inputs: Record<string, string>;
+  /** kind "decided": which of the app's Decisions (a "$" sign, cents...). */
+  decision?: string;
+  /** What's really wrong with the try busted (absent before Dec 2026). */
+  cls?: BugClass;
+  /** Did "What's wrong?" get it right? (absent before Dec 2026) */
+  clsRight?: boolean;
 }
 
 /** Enough to put a returning student back where they were. */
@@ -43,6 +49,8 @@ export interface ClientSession {
   firstName: string;
   lastInitial: string;
   studentCode: string;
+  /** The class period picked at login (absent on sessions saved before Dec 2026). */
+  classPeriod?: string;
   /** Present when the student chose "Keep going" on a session from earlier today. */
   progress: Progress | null;
 }

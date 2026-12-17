@@ -108,7 +108,8 @@ async function fromCloud(pem: string, all: boolean, since: string | null) {
   let students = 0;
   await pool(fresh.filter((b) => b.startsWith("students/")), 12, async (p) => {
     const s = await fetchJson(p);
-    const name = decryptName(s.name_enc, pem);
+    // Code-only logins (NAME_LOGIN=off) never stored a name.
+    const name = s.name_enc ? decryptName(s.name_enc, pem) : { first_name: "", last_initial: "" };
     const row: StudentRow = { id: s.id, ...name, student_code: s.student_code, class_period: s.class_period, created_at: s.created_at };
     await writeJson("students", row);
     students++;

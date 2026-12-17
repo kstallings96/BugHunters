@@ -4,9 +4,10 @@ import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promise
 import os from "node:os";
 import path from "node:path";
 import type { StudentName } from "@/lib/identity";
-import { sameName } from "@/lib/identity";
+import { hasName, sameName } from "@/lib/identity";
 import type { BustedBug, Progress, Step } from "@/lib/types";
-import type { Category, MachineId } from "@/machines/types";
+import type { SessionStats } from "@/components/student/state";
+import type { BugClass, Category, MachineId } from "@/machines/types";
 import { encryptName, nameKey, publicKeyPem } from "./names";
 import { serviceClient } from "./supabase";
 
@@ -28,7 +29,10 @@ export interface StudentRow {
   last_initial: string;
   /** The code on the student's card (the same one in the other apps). */
   student_code?: string;
-  /** Sessions before Nov 5, 2026 picked a class period instead of a code. */
+  /**
+   * The class period picked at login: before Nov 5, 2026 instead of a code,
+   * and again (with the code) from Dec 2026. Absent in between.
+   */
   class_period?: string;
   created_at: string;
   /** Blob store only: keyed fingerprint of name + code (names are encrypted). */
@@ -83,8 +87,16 @@ export interface ScoreRow {
   code_points?: number;
   /** The leaderboard score: bugs + code points. Absent on older rows (use bugs). */
   points?: number;
-  /** Scores before Nov 5, 2026 only. */
+  /** The class period (scores before Nov 5, 2026, and again from Dec 2026). */
   class_period?: string;
+  /** The student's code, for the teacher view (from Dec 2026). */
+  student_code?: string;
+  /** Points for right "What's wrong?" answers (from Dec 2026). */
+  class_points?: number;
+  /** What the teacher view counts: bugs seen and busted, classifications, line questions. */
+  stats?: SessionStats;
+  /** Reached the end screen. */
+  done?: boolean;
   /** "2026-10-13" in the school's time zone. */
   day: string;
   is_test: boolean;
@@ -123,8 +135,17 @@ export function progressFrom(events: Pick<EventRow, "step" | "machine" | "event_
       step = e.step as Step;
       if (typeof e.payload.machine_index === "number") machineIndex = e.payload.machine_index;
     }
-    if (e.event_type === "busted" && e.payload.verdict === "real" && e.payload.counted === true && e.machine && e.step === "machine") {
-      busted.push({ machine: e.machine as MachineId, kind: e.payload.bug_kind as Category, inputs: (e.payload.inputs ?? {}) as Record<string, string> });
+    // Real bugs, and (since Dec 2026) AI choices called "the request didn't say".
+    if (e.event_type === "busted" && e.payload.counted === true && e.payload.bug_kind && e.machine && e.step === "machine") {
+      const p = e.payload;
+      busted.push({
+        machine: e.machine as MachineId,
+        kind: p.bug_kind as Category,
+        inputs: (p.inputs ?? {}) as Record<string, string>,
+        ...(typeof p.decision === "string" ? { decision: p.decision } : {}),
+        ...(Array.isArray(p.correct_classes) && p.correct_classes.length ? { cls: p.correct_classes[0] as BugClass } : {}),
+        ...(typeof p.class_correct === "boolean" ? { clsRight: p.class_correct } : {}),
+      });
     }
   }
   return { step, machineIndex, busted };
@@ -391,9 +412,11 @@ function blobStore(): DataStore | null {
       const name = { firstName: row.first_name, lastInitial: row.last_initial };
       await putJson(`students/${row.id}.json`, {
         id: row.id,
-        name_enc: encryptName(name, pem),
+        // Code-only login: there is no name, so nothing to encrypt.
+        ...(hasName(name) ? { name_enc: encryptName(name, pem) } : {}),
         name_key: nameKey(name, row.student_code ?? ""),
         student_code: row.student_code,
+        class_period: row.class_period,
         created_at: row.created_at,
       });
     },

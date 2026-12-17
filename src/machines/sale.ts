@@ -123,6 +123,7 @@ export const sale: Machine = {
     "sale = price − price × % off ÷ 100",
     'show "Sale price: $" + sale, with 2 decimals',
   ],
+  realLines: [[2], [3], [4], [5]],
   fixFor: (kind, inputs) => {
     // A symbol after a number ("40%" as a price) is read as just the number, like "1.2.3".
     const symbolBox = symbolsNotNumber(inputs.price ?? "") ? "price" : symbolsNotNumber(inputs.off ?? "") ? "off" : null;
@@ -143,12 +144,40 @@ export const sale: Machine = {
     }
     return FIXES[kind] ?? FIXES.wrong_type!;
   },
+  rules: [
+    { id: "price", phrase: "the sale price", chip: "Show the sale price" },
+    { id: "range", phrase: "Discounts go from 0% to 100%" },
+  ],
   bugs: [
-    { kind: "out_of_range", example: { price: "40", off: "150" }, tryThis: "Try more than 100% off, like 150%. Or try -20%." },
-    { kind: "negative", example: { price: "-40", off: "25" }, tryThis: "Try a price below zero." },
-    { kind: "empty", example: { price: "", off: "25" }, tryThis: "Leave a box empty." },
-    { kind: "spaces_only", example: { price: "40", off: "  " }, tryThis: "Type only spaces in a box." },
-    { kind: "wrong_type", example: { price: "40", off: "half" }, tryThis: "Type a word instead of a number." },
-    { kind: "special", example: { price: "$50", off: "20" }, tryThis: "Type the price with a dollar sign, like $50." },
+    {
+      kind: "out_of_range",
+      example: { price: "40", off: "150" },
+      tryThis: "Try more than 100% off, like 150%. Or try -20%.",
+      rule: "range",
+      hint: "Nothing checks the % off. The check has to come before the app works out the sale.",
+    },
+    {
+      kind: "negative",
+      example: { price: "-40", off: "25" },
+      tryThis: "Try a price below zero.",
+      rule: "price",
+      hint: "Nothing checks for a price below zero. The check has to come before the app works out the sale.",
+    },
+    { kind: "empty", example: { price: "", off: "25" }, tryThis: "Leave a box empty.", rule: "price", hint: "Nothing checks for a blank box. The check has to come before the app works out the sale." },
+    { kind: "spaces_only", example: { price: "40", off: "  " }, tryThis: "Type only spaces in a box.", rule: "price", hint: "Nothing checks for a box with only spaces." },
+    { kind: "wrong_type", example: { price: "40", off: "half" }, tryThis: "Type a word instead of a number.", rule: "price", hint: "Look at the lines that read the boxes." },
+    { kind: "special", example: { price: "$50", off: "20" }, tryThis: "Type the price with a dollar sign, like $50.", rule: "price", hint: "Look for the line that reads the Price box." },
+  ],
+  decisions: [
+    {
+      id: "cents",
+      about: "whether prices show cents",
+      applies: (_inputs, shown) => shown.type === "result" && /\.\d\d$/.test(shown.text) && !shown.text.includes("-"),
+      example: { price: "40", off: "25" },
+      tryThis: "Try $40 at 25% off. It says $30.00. Should a game shop show cents?",
+      line: 4,
+      fix: 'show "Sale price: $" + sale, rounded to whole dollars',
+      hint: "Look for the line that shows the answer.",
+    },
   ],
 };

@@ -1,43 +1,20 @@
 import { dayKey, readStudySettings } from "@/config/study";
-import { nicknameFor } from "@/lib/nickname";
-import { dataStore, type DataStore, type ScoreRow } from "@/lib/server/storage";
-import { verifyToken } from "@/lib/server/token";
 import { MAX_CODE_POINTS } from "@/components/student/state";
-import { MACHINES, NUMBER_MACHINES } from "@/machines";
+import { nicknameFor } from "@/lib/nickname";
+import { cleanStats, MAX_FINDS, type Board, type BoardRow } from "@/lib/score";
+import { rememberScore, scoresFor } from "@/lib/server/scores";
+import { dataStore, type ScoreRow } from "@/lib/server/storage";
+import { verifyToken } from "@/lib/server/token";
 
-/** The most bugs anyone can bust in the three measured apps. */
-const MAX_BUGS = [...NUMBER_MACHINES, "monster" as const].reduce((n, id) => n + MACHINES[id].bugs.length, 0);
+/** Who's who, kept so each save doesn't re-read the session (paid storage reads). */
+const sessions = new Map<string, { isTest: boolean; period: string | null; code: string | null }>();
 
-/**
- * Every student on the end screen asks for the board once a minute, and a
- * fresh read lists and opens every score file (paid storage reads). So
- * this server keeps one copy, re-read at most every 30 seconds, and adds a
- * student's new score to it straight away. Who's who is kept the same way.
- */
-const BOARD_TTL_MS = 30_000;
-let board: { day: string; at: number; scores: Map<string, ScoreRow> } | null = null;
-const sessions = new Map<string, { isTest: boolean }>();
-
-async function todaysScores(store: DataStore, day: string): Promise<ScoreRow[]> {
-  if (!board || board.day !== day || Date.now() - board.at > BOARD_TTL_MS) {
-    const rows = await store.listScores(day);
-    board = { day, at: Date.now(), scores: new Map(rows.map((r) => [r.session_id, r])) };
-  }
-  return [...board.scores.values()];
-}
-
-export interface LeaderboardRow {
-  rank: number;
-  nickname: string;
-  /** Bug points (silent bugs count double) + code question points. */
-  points: number;
-  you: boolean;
-}
+const count = (v: unknown, max: number) => (Number.isInteger(v) ? Math.max(0, Math.min(max, v as number)) : 0);
 
 /**
- * Today's leaderboard, everyone together: nicknames and
- * points (bug points + code question points), never names or ids.
- * POST { token, bugs, bugPoints, codePoints } saves this session's score and returns the
+ * The class period's leaderboard for today: nicknames and points, never
+ * names, codes or ids. POST { token, bugs, bugPoints, classPoints,
+ * codePoints, stats, done } saves this session's score and returns the
  * board; POST { token } only reads it. Test sessions see a board of test
  * sessions, so trying the site never shows up in a real class.
  */
@@ -54,36 +31,43 @@ export async function POST(request: Request) {
     if (!who) {
       const found = await store.getSession(sessionId);
       if (!found) return Response.json({ error: "session" }, { status: 404 });
-      who = { isTest: found.session.is_test };
+      who = { isTest: found.session.is_test, period: found.student.class_period ?? null, code: found.student.student_code ?? null };
       sessions.set(sessionId, who);
     }
-    const { isTest } = who;
     const day = dayKey(readStudySettings().timeZone);
     const nickname = nicknameFor(sessionId);
 
     if (Number.isInteger(body?.bugs)) {
-      const bugs = Math.max(0, Math.min(MAX_BUGS, body.bugs as number));
-      const code = Number.isInteger(body?.codePoints) ? Math.max(0, Math.min(MAX_CODE_POINTS, body.codePoints as number)) : 0;
+      const bugs = count(body.bugs, MAX_FINDS);
+      const bugPoints = Number.isInteger(body?.bugPoints) ? count(body.bugPoints, MAX_FINDS * 2) : bugs;
+      const classPoints = count(body?.classPoints, MAX_FINDS);
+      const code = count(body?.codePoints, MAX_CODE_POINTS);
       const row: ScoreRow = {
         session_id: sessionId,
         nickname,
         bugs,
         code_points: code,
-        points: Math.max(0, Math.min(MAX_BUGS * 2, Number.isInteger(body?.bugPoints) ? (body.bugPoints as number) : bugs)) + code,
+        class_points: classPoints,
+        points: bugPoints + classPoints + code,
+        ...(who.period ? { class_period: who.period } : {}),
+        ...(who.code ? { student_code: who.code } : {}),
+        stats: cleanStats(body?.stats) ?? undefined,
+        done: body?.done === true,
         day,
-        is_test: isTest,
+        is_test: who.isTest,
         updated_at: new Date().toISOString(),
       };
       await store.putScore(row);
-      if (board?.day === day) board.scores.set(sessionId, row);
+      rememberScore(row);
     }
 
-    const scores = (await todaysScores(store, day))
-      .filter((s) => s.is_test === isTest)
+    const scores = (await scoresFor(store, day))
+      // The same class period (sessions from before periods came back have none).
+      .filter((s) => s.is_test === who.isTest && (s.class_period ?? null) === who.period)
       // Most points first; ties go to whoever got there first. (Older rows only have bugs.)
       .map((s) => ({ ...s, points: s.points ?? s.bugs }))
       .sort((a, b) => b.points - a.points || a.updated_at.localeCompare(b.updated_at));
-    const rows: LeaderboardRow[] = [];
+    const rows: BoardRow[] = [];
     let rank = 0;
     scores.forEach((s, i) => {
       if (i === 0 || s.points !== scores[i - 1].points) rank = i + 1;
@@ -93,7 +77,8 @@ export async function POST(request: Request) {
     const top = rows.slice(0, 8);
     const mine = rows.find((r) => r.you);
     if (mine && !top.includes(mine)) top.push(mine);
-    return Response.json({ nickname, rows: top, players: rows.length });
+    const out: Board = { nickname, rows: top, players: rows.length };
+    return Response.json(out);
   } catch (err) {
     console.error("leaderboard failed", (err as Error).message);
     return Response.json({ error: "store" }, { status: 502 });

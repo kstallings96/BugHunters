@@ -5,13 +5,21 @@ import { isTestName, normalizeCode, normalizeName, sameName } from "@/lib/identi
 
 describe("study settings", () => {
   it("defaults: no code list, 5-minute nudge, Central time", () => {
-    expect(readStudySettings({})).toEqual({ studentCodes: [], nudgeSeconds: 300, timeZone: "America/Chicago" });
+    expect(readStudySettings({})).toEqual({
+      studentCodes: [],
+      nudgeSeconds: 300,
+      timeZone: "America/Chicago",
+      nameLogin: true,
+      periods: ["1", "2", "3", "4", "5", "6", "7", "8"],
+    });
   });
   it("reads env values", () => {
     expect(readStudySettings({ STUDENT_CODES: " abc23, DEF-45 ,nope ", NUDGE_SECONDS: "5", SCHOOL_TIMEZONE: "America/New_York" })).toEqual({
       studentCodes: ["ABC23", "DEF45"],
       nudgeSeconds: 30,
       timeZone: "America/New_York",
+      nameLogin: true,
+      periods: ["1", "2", "3", "4", "5", "6", "7", "8"],
     });
   });
 });

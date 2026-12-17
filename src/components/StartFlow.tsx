@@ -3,16 +3,16 @@
 import { Logo } from "./Logo";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { hasBadWords } from "@/lib/clean";
-import { normalizeCode, normalizeName, type StudentName } from "@/lib/identity";
+import { NO_NAME, normalizeCode, normalizeName, type StudentName } from "@/lib/identity";
 import { beginSession, logEvent, savedSession, setStep, startLogger } from "@/lib/logger";
 import type { ClientSession } from "@/lib/types";
 import { Game } from "./student/Game";
 import { BigButton, Card } from "./ui";
 
 /**
- * Log in: first name, last initial, student code → "Is this you?" → "Keep
- * going where you left off?" if this name and code already started today
- * → the game.
+ * Log in: first name and last initial (unless NAME_LOGIN=off), student code
+ * and class period → "Is this you?" → "Keep going where you left off?" if
+ * this name and code already started today → the game.
  */
 
 type Phase = "loading" | "name" | "confirm" | "resume" | "game";
@@ -37,12 +37,14 @@ async function post(url: string, body: object): Promise<{ status: number; data: 
   return { status: 0, data: null };
 }
 
-export function StartFlow({ publicKey }: { publicKey: string | null }) {
+export function StartFlow({ publicKey, nameLogin, periods }: { publicKey: string | null; nameLogin: boolean; periods: string[] }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [session, setSession] = useState<ClientSession | null>(null);
   const [first, setFirst] = useState("");
   const [initial, setInitial] = useState("");
   const [code, setCode] = useState("");
+  // One period: nothing to pick.
+  const [period, setPeriod] = useState(periods.length === 1 ? periods[0] : "");
   const [name, setName] = useState<StudentName | null>(null);
   const [resumeId, setResumeId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,7 +76,9 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
   function fail(status: number, data: Record<string, unknown> | null) {
     if (status === 400) {
       setPhase("name");
-      setProblem(data?.error === "code" ? "We don't have that student code. Check your card." : "Please check your name.");
+      setProblem(
+        data?.error === "code" ? "We don't have that student code. Check your card." : data?.error === "period" ? "Pick your class period." : "Please check your name.",
+      );
     } else {
       setProblem("We can't connect. Ask your teacher.");
     }
@@ -82,11 +86,12 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
 
   function submitName(e: FormEvent) {
     e.preventDefault();
-    if (hasBadWords(first)) return setProblem("Please type your real first name.");
-    const n = normalizeName(first, initial);
+    if (nameLogin && hasBadWords(first)) return setProblem("Please type your real first name.");
+    const n = nameLogin ? normalizeName(first, initial) : NO_NAME;
     if (!n) return setProblem("Use letters only, please.");
     const c = normalizeCode(code);
     if (!c) return setProblem("Check your student code. It looks like ABC12.");
+    if (!period) return setProblem("Pick your class period.");
     setProblem(null);
     setCode(c);
     setName(n);
@@ -97,7 +102,7 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
     if (!name || busy) return;
     setBusy(true);
     setProblem(null);
-    const { status, data } = await post("/api/login", { ...name, code });
+    const { status, data } = await post("/api/login", { ...name, code, period });
     setBusy(false);
     if (status !== 200) return fail(status, data);
     const found = (data?.resume as { sessionId: string } | null) ?? null;
@@ -116,6 +121,7 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
     const { status, data } = await post("/api/session", {
       ...name,
       code,
+      period,
       resume,
       params: urlParams(),
       screen: { width: window.screen.width, height: window.screen.height },
@@ -152,7 +158,7 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
     );
   }
 
-  const who = name ? `${name.firstName} ${name.lastInitial}.` : "";
+  const who = name?.firstName ? `${name.firstName} ${name.lastInitial}.` : "";
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-8 px-6 py-8">
@@ -165,6 +171,7 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
         <Card className="w-full">
           <form onSubmit={submitName} className="flex flex-col gap-5">
             <h1 className="text-3xl font-bold">Who are you?</h1>
+            {nameLogin && (
             <div className="flex gap-4">
               <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="text-lg font-bold text-ink-soft">First name</span>
@@ -181,12 +188,41 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
                 />
               </label>
             </div>
+            )}
             <label className="flex flex-col gap-1">
               <span className="text-lg font-bold text-ink-soft">Student code</span>
-              <input className={`${input} uppercase`} value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} autoComplete="off" spellCheck={false} />
+              <input
+                className={`${input} uppercase`}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                maxLength={8}
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus={!nameLogin}
+              />
             </label>
+            {periods.length > 1 && (
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-lg font-bold text-ink-soft">Class period</legend>
+                <div className="flex flex-wrap gap-2">
+                  {periods.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={period === p}
+                      onClick={() => setPeriod(p)}
+                      className={`min-h-14 min-w-14 rounded-2xl border-4 px-3 text-2xl font-bold ${
+                        period === p ? "border-teal bg-teal text-white" : "border-line bg-white text-ink hover:border-teal"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             {problem && <p className="text-xl font-bold text-danger">{problem}</p>}
-            <BigButton type="submit" disabled={!first.trim() || !initial.trim() || !code.trim()}>
+            <BigButton type="submit" disabled={(nameLogin && (!first.trim() || !initial.trim())) || !code.trim() || !period}>
               Next →
             </BigButton>
           </form>
@@ -198,6 +234,7 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
           <h1 className="text-3xl font-bold">Is this you?</h1>
           <p className="rounded-2xl bg-amber-soft px-6 py-3 text-4xl font-bold">
             {who} {code}
+            {periods.length > 1 && <span className="block text-2xl">Period {period}</span>}
           </p>
           {problem && <p className="text-xl font-bold text-danger">{problem}</p>}
           <div className="flex gap-4">
@@ -220,7 +257,7 @@ export function StartFlow({ publicKey }: { publicKey: string | null }) {
               Yes, keep going
             </BigButton>
             <BigButton variant="secondary" onClick={() => start(null)} disabled={busy}>
-              No, I&apos;m a different {who}
+              {who ? <>No, I&apos;m a different {who}</> : "No, start over"}
             </BigButton>
           </div>
         </Card>

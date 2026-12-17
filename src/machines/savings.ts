@@ -120,16 +120,53 @@ export const savings: Machine = {
     "weeks = price ÷ saved per week, rounded to the nearest whole week",
     'show weeks + " weeks"',
   ],
+  realLines: [[2], [3], [5, 6, 7], [9], [10]],
+  plantedLines: [5, 9],
   fixFor: (kind, inputs) => {
     // "1.2.3" gets read as 1.2, "4%" as 4: the guilty line reads that box.
     if (kind === "wrong_type" || kind === "special") return money(inputs.price ?? "", "price").ok ? misread(2, "saved per week", "Saved per week") : misread(1, "price", "Price");
     return FIXES[kind] ?? FIXES.negative!;
   },
+  rules: [
+    { id: "weeks", phrase: "how many weeks", chip: "How many weeks to save" },
+    { id: "round", phrase: "Round up to whole weeks" },
+  ],
   bugs: [
-    { kind: "zero", example: { price: "20", saved: "0" }, tryThis: "Try saving $0 a week." },
-    { kind: "negative", example: { price: "-20", saved: "5" }, tryThis: "Try a price below zero." },
-    { kind: "wrong_type", example: { price: "1.2.3", saved: "1" }, tryThis: "Try a price that isn't quite a number, like 1.2.3 or 20abc." },
-    { kind: "rounding", example: { price: "10", saved: "3" }, tryThis: "Try $10 with $3 a week. That needs 4 weeks." },
-    { kind: "special", example: { price: "20%", saved: "5" }, tryThis: "Put a symbol after the price, like 20% or 20$. It ignores it." },
+    // $0 a week: the request doesn't say, and the answer looks broken (Infinity).
+    { kind: "zero", example: { price: "20", saved: "0" }, tryThis: "Try saving $0 a week.", hint: "Look for the line that checks for bad numbers." },
+    {
+      kind: "negative",
+      example: { price: "-20", saved: "5" },
+      tryThis: "Try a price below zero.",
+      rule: "weeks",
+      hint: "Nothing checks for a price below zero. The check has to come before the app divides.",
+    },
+    {
+      kind: "wrong_type",
+      example: { price: "1.2.3", saved: "1" },
+      tryThis: "Try a price that isn't quite a number, like 1.2.3 or 20abc.",
+      rule: "weeks",
+      hint: "Look for the lines that read the boxes.",
+    },
+    { kind: "rounding", example: { price: "10", saved: "3" }, tryThis: "Try $10 with $3 a week. That needs 4 weeks.", rule: "round", hint: "Look for the line that does the rounding." },
+    {
+      kind: "special",
+      example: { price: "20%", saved: "5" },
+      tryThis: "Put a symbol after the price, like 20% or 20$. It ignores it.",
+      rule: "weeks",
+      hint: "Look for the lines that read the boxes.",
+    },
+  ],
+  decisions: [
+    {
+      id: "dollar",
+      about: 'whether you can type a "$" sign',
+      applies: (inputs, shown) => shown.type !== "result" && /^\s*\$/.test(inputs.price ?? "") && parseMoney(inputs.price ?? "") !== null,
+      example: { price: "$20", saved: "5" },
+      tryThis: 'Type the price with a "$", like $20.',
+      line: 1,
+      fix: 'price = the number in the Price box, after a "$" if there is one',
+      hint: "Look for the line that reads the Price box.",
+    },
   ],
 };

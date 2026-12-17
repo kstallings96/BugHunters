@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { codeAllowed, machineOrder, readStudySettings, revealCondition, startOfToday } from "@/config/study";
-import { isTestName, normalizeCode, normalizeName } from "@/lib/identity";
+import { machineOrder, readStudySettings, revealCondition, startOfToday } from "@/config/study";
+import { isTestName } from "@/lib/identity";
+import { readLogin } from "@/lib/login";
 import { dataStore, progressFrom, type SessionRow, type StudentRow } from "@/lib/server/storage";
 import { issueToken } from "@/lib/server/token";
 import { APP_VERSION, configVersion } from "@/lib/server/version";
@@ -17,16 +18,14 @@ function int(v: unknown): number | null {
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
-  if (!body) return Response.json({ error: "name" }, { status: 400 });
-  const name = normalizeName(body.firstName, body.lastInitial);
   const settings = readStudySettings();
-  const code = normalizeCode(body.code);
-  if (!name) return Response.json({ error: "name" }, { status: 400 });
-  if (!code || !codeAllowed(code, settings)) return Response.json({ error: "code" }, { status: 400 });
+  const login = readLogin(body, settings);
+  if (!login.ok) return Response.json({ error: login.error }, { status: 400 });
+  const { name, code, period } = login;
 
   const store = dataStore();
   // Names come from what the student typed (stored copies may be encrypted).
-  const reply = (session: SessionRow, progress: ClientSession["progress"]) => {
+  const reply = (session: SessionRow, progress: ClientSession["progress"], st?: StudentRow) => {
     const token = issueToken(session.id);
     if (!token) return Response.json({ error: "not_configured" }, { status: 503 });
     const out: ClientSession = {
@@ -38,6 +37,8 @@ export async function POST(request: Request) {
       firstName: name.firstName,
       lastInitial: name.lastInitial,
       studentCode: code,
+      // A resumed session keeps the period it started in.
+      classPeriod: st?.class_period ?? period,
       progress,
     };
     return Response.json(out);
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
         s.started_at >= startOfToday(settings.timeZone) &&
         store.isStudent(st, name, code)
       ) {
-        return reply(s, progressFrom(await store.progressEvents(s.id)));
+        return reply(s, progressFrom(await store.progressEvents(s.id)), st);
       }
       return Response.json({ error: "resume" }, { status: 409 });
     }
@@ -70,11 +71,13 @@ export async function POST(request: Request) {
       first_name: name.firstName,
       last_initial: name.lastInitial,
       student_code: code,
+      class_period: period,
       created_at: now,
     };
     const session: SessionRow = {
       id: randomUUID(),
       student_id: student.id,
+      // Code-only login has no name to start with "Test": use ?test=1.
       is_test: isTestName(name.firstName, params.test),
       machine_order: order.order,
       order_assignment: order.assignment,

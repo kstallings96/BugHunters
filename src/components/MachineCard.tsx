@@ -3,7 +3,7 @@
 import type { FormEvent, ReactNode } from "react";
 import { Bubble } from "@/components/Bubble";
 import { clean } from "@/lib/clean";
-import type { Inputs, Machine, Output } from "@/machines";
+import { ruleSpans, type Inputs, type Machine, type Output } from "@/machines";
 
 /**
  * One AI-built machine: name, purpose, client note, the AI's confident
@@ -19,6 +19,7 @@ export function MachineCard({
   disabled = false,
   highlightField,
   inputTip,
+  tagged = [],
 }: {
   machine: Machine;
   values: Inputs;
@@ -30,6 +31,8 @@ export function MachineCard({
   highlightField?: string;
   /** A speech bubble beside the input row saying what to type (practice). */
   inputTip?: ReactNode;
+  /** Rule ids the student tapped before testing: underlined in the request. */
+  tagged?: string[];
 }) {
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -51,7 +54,8 @@ export function MachineCard({
       {machine.request && (
         <p className="rounded-2xl bg-amber-soft px-4 py-2 text-lg leading-snug">
           <span className="font-bold">Request:</span> &ldquo;
-          {machine.request}&rdquo;
+          <Underlined text={machine.request} rules={(machine.rules ?? []).filter((r) => tagged.includes(r.id))} />
+          &rdquo;
         </p>
       )}
       {machine.clientNote && (
@@ -135,6 +139,24 @@ export function MachineCard({
       )}
     </section>
   );
+}
+
+/** The request with the rules the student tapped underlined. Same words, nothing added. */
+function Underlined({ text, rules }: { text: string; rules: NonNullable<Machine["rules"]> }) {
+  const parts: ReactNode[] = [];
+  let at = 0;
+  for (const s of ruleSpans(text, rules)) {
+    if (s.start < at) continue;
+    parts.push(text.slice(at, s.start));
+    parts.push(
+      <u key={s.start} className="decoration-teal decoration-4 underline-offset-4">
+        {text.slice(s.start, s.end)}
+      </u>,
+    );
+    at = s.end;
+  }
+  parts.push(text.slice(at));
+  return <>{parts}</>;
 }
 
 /** Starting values for a machine's fields (selects start on their first option). */
