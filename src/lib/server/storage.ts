@@ -395,7 +395,7 @@ function blobStore(): DataStore | null {
     return r && r.statusCode === 200 ? ((await new Response(r.stream).json()) as T) : null;
   };
   const listAll = async (prefix: string) => {
-    const out: { pathname: string }[] = [];
+    const out: { pathname: string; etag: string }[] = [];
     let cursor: string | undefined;
     do {
       const page = await blobList({ prefix, token, cursor });
@@ -404,6 +404,8 @@ function blobStore(): DataStore | null {
     } while (cursor);
     return out;
   };
+  /** Score files already read, so the teacher view's refresh doesn't re-open them all. */
+  const scoreFiles = new Map<string, { etag: string; row: ScoreRow }>();
   const exists = async (pathname: string) => !!(await blobHead(pathname, { token }).catch(() => null));
 
   return {
@@ -471,7 +473,21 @@ function blobStore(): DataStore | null {
     async listScores(day) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("bad score key");
       const files = await listAll(`scores/${day}/`);
-      return (await Promise.all(files.map((f) => getJson<ScoreRow>(f.pathname)))).filter((r): r is ScoreRow => !!r);
+      // Only open scores that changed since this server last read them.
+      const rows = await Promise.all(
+        files.map(async (f) => {
+          const had = scoreFiles.get(f.pathname);
+          if (had?.etag === f.etag) return had.row;
+          // Not from the CDN, which could hand back the version before this one.
+          const r = await blobGet(f.pathname, { access: "private", token, useCache: false }).catch(() => null);
+          if (!r || r.statusCode !== 200) return had?.row ?? null;
+          const row = (await new Response(r.stream).json()) as ScoreRow;
+          scoreFiles.set(f.pathname, { etag: f.etag, row });
+          return row;
+        }),
+      );
+      for (const k of scoreFiles.keys()) if (!k.startsWith(`scores/${day}/`)) scoreFiles.delete(k);
+      return rows.filter((r): r is ScoreRow => !!r);
     },
   };
 }

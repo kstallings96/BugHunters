@@ -16,7 +16,6 @@ import {
   labelFor,
   ruleText,
   verdictFor,
-  withArticle,
   type BugClass,
   type BustedVerdict,
   type Category,
@@ -423,11 +422,11 @@ function BustedDialog({
       logEvent("debatable_vote", { input_n: t.n, inputs: t.inputs, unclear_message: false, vote: expect === "unsure" ? "unsure" : choices.options[expect] });
 
     const about = right?.decision ? (machine.decisions?.find((d) => d.id === right.decision)?.about ?? "what to do here") : null;
-    const label = kind && kind !== "decided" ? withArticle(bugLabel(machine, kind)) : "";
+    const label = kind && kind !== "decided" ? bugLabel(machine, kind) : "";
     let message: string;
     let detail = "";
     if (verdict === "real") {
-      message = !counted ? `You already found ${label} bug. Try a different kind of input!` : clsRight ? `Yes! That's ${label} bug.` : `Busted! That's ${label} bug.`;
+      message = !counted ? `You already found this bug: ${label}. Try a different kind of input!` : clsRight ? `Yes! You found a bug: ${label}.` : `Busted! You found a bug: ${label}.`;
       if (counted)
         detail = clsRight ? `And you're right: ${classSentence(machine, cls, rule)}.` : `What's wrong: ${classSentence(machine, trueClass ?? "loud", right?.rules[0])}.`;
     } else if (about) {
@@ -585,7 +584,7 @@ function BustedDialog({
           !choosing && (
             <>
               <h3 className="text-2xl font-bold">What&apos;s wrong?</h3>
-              {guide && <Bubble point="down" className="text-lg!">{guide.classTip(t)}</Bubble>}
+              {guide && cls !== "silent" && <Bubble point="down" className="text-lg!">{guide.classTip(t)}</Bubble>}
               <div className="flex flex-col gap-2">
                 {(["loud", "silent", "unspecified"] as const).map((c) => (
                   <OptionButton key={c} selected={cls === c} onClick={() => chooseClass(c)}>

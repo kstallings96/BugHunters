@@ -95,9 +95,9 @@ export function Ready({ count, nickname, onStart }: { count: number; nickname: s
           <dd className="shrink-0 font-bold">2 points</dd>
         </div>
         <div className="flex items-center gap-4">
-          <dt className="w-24 shrink-0 font-bold">Right!</dt>
-          <dd className="flex-1">You say what&apos;s wrong, or find the line</dd>
-          <dd className="shrink-0 font-bold">+ points</dd>
+          <dt className="w-24 shrink-0 font-bold">Extra</dt>
+          <dd className="flex-1">You say what&apos;s wrong, or find its line of code</dd>
+          <dd className="shrink-0 font-bold">1 or 2 more</dd>
         </div>
       </dl>
       <BigButton onClick={onStart}>Start →</BigButton>

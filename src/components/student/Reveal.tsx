@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { BigButton } from "@/components/ui";
 import { AI_TESTS, AI_TESTS_SOURCE, shownExpectation } from "@/config/aiTests";
 import { shownText } from "@/lib/clean";
+import { describeInputs, exampleOf, findsFor, GROUP_TITLE } from "@/lib/finds";
 import { logEvent } from "@/lib/logger";
 import type { BustedBug } from "@/lib/types";
 import { AI_SOURCE } from "@/machines/ai/source";
-import { bugLabel, categorize, classOfBug, evaluate, MACHINES, type BugClass, type MachineId } from "@/machines";
-import { Code, codeNames, exampleOf } from "./Screens";
+import { bugLabel, categorize, evaluate, MACHINES, type MachineId } from "@/machines";
+import { Code, codeNames } from "./Screens";
 import { lineAnswer, lineQuestionFor, linePoints, type BetweenStage, type LineQuestion } from "./state";
 
 /**
@@ -19,13 +20,6 @@ import { lineAnswer, lineQuestionFor, linePoints, type BetweenStage, type LineQu
  *   line    "Which line made this bug?" for one bug (VibeBuilder's Point first)
  *   fix     "What would you tell the AI to fix this?", then a fix that works
  */
-
-function describeInputs(machine: MachineId, inputs: Record<string, string>): string {
-  const shown = (raw: string) => (raw === "" ? "(empty)" : raw);
-  // "Price: 100, Saved per week: 20" (labels without their "($)").
-  const label = (text: string) => text.replace(/\s*\(.*\)$/, "");
-  return MACHINES[machine].fields.map((f) => (MACHINES[machine].fields.length > 1 ? `${label(f.label)}: ${shown(inputs[f.id])}` : shown(inputs[f.id]))).join(", ");
-}
 
 /** True when every AI test used only ordinary inputs (so we can say so). */
 function onlyOrdinary(machine: MachineId): boolean {
@@ -42,28 +36,6 @@ function useLogOnce(type: "reveal_view", payload: Record<string, unknown>) {
     // Logged once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-}
-
-export const GROUP_TITLE: Record<BugClass, string> = {
-  loud: "It looked broken",
-  silent: "It didn't follow the request",
-  unspecified: "The request didn't say (the AI decided)",
-};
-
-/** Every find in one app: its bugs and the AI's choices, each with its group and whether it was found. */
-export function findsFor(machine: MachineId, busted: BustedBug[]) {
-  const m = MACHINES[machine];
-  const mine = busted.filter((b) => b.machine === machine);
-  return [
-    ...m.bugs.map((b) => ({ key: b.kind as string, label: bugLabel(machine, b.kind), tryThis: b.tryThis, group: classOfBug(m, b), found: mine.some((x) => x.kind === b.kind) })),
-    ...(m.decisions ?? []).map((d) => ({
-      key: `decided:${d.id}`,
-      label: `It didn't say ${d.about}`,
-      tryThis: d.tryThis,
-      group: "unspecified" as BugClass,
-      found: mine.some((x) => x.kind === "decided" && x.decision === d.id),
-    })),
-  ];
 }
 
 export function AfterApp({
@@ -223,7 +195,9 @@ function LineQuestionScreen({ q, onScored, onNext }: { q: LineQuestion; onScored
     return done ? "border-line bg-white opacity-60" : "border-line bg-white hover:border-teal";
   };
   const shownLines = ans.ask === "missing" ? ans.lines.slice(0, 1) : ans.lines;
-  const where = ans.ask === "missing" ? (ans.lines.length > 1 ? `after line ${ans.lines[0]}, ${ans.lines.slice(1, -1).map((l) => `${l}, `).join("")}or ${ans.lines.at(-1)}` : `after line ${ans.lines[0]}`) : `line ${ans.lines[0]}`;
+  // "line 4", "after line 2 or 3", "after line 1, 2 or 3".
+  const rest = ans.lines.slice(0, -1).join(", ");
+  const where = ans.ask === "missing" ? `after line ${rest && `${rest} or `}${ans.lines.at(-1)}` : `line ${ans.lines[0]}`;
 
   return (
     <main className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-2.5 overflow-y-auto px-6 py-3">
@@ -257,7 +231,7 @@ function LineQuestionScreen({ q, onScored, onNext }: { q: LineQuestion; onScored
       {done && (
         <div className="flex items-center gap-4">
           <p className="flex-1 text-xl font-bold">
-            {right(taps.at(-1)!) ? "Yes!" : "Not quite."} {ans.ask === "missing" ? `The check can go ${where}.` : `It's ${where}.`}{" "}
+            {right(taps.at(-1)!) ? "Yes!" : "Not quite."} {ans.ask === "missing" ? `The check can go ${real ? "after the green line" : where}.` : `It's ${real ? "the green line" : where}.`}{" "}
             {m.realLines && (
               <button
                 type="button"

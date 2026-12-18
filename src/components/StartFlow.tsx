@@ -161,15 +161,15 @@ export function StartFlow({ publicKey, nameLogin, periods }: { publicKey: string
   const who = name?.firstName ? `${name.firstName} ${name.lastInitial}.` : "";
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-8 px-6 py-8">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-4 px-6 py-3">
       <h1>
         <Logo size="lg" />
       </h1>
 
 
       {phase === "name" && (
-        <Card className="w-full">
-          <form onSubmit={submitName} className="flex flex-col gap-5">
+        <Card className="w-full p-5!">
+          <form onSubmit={submitName} className="flex flex-col gap-3">
             <h1 className="text-3xl font-bold">Who are you?</h1>
             {nameLogin && (
             <div className="flex gap-4">

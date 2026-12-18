@@ -107,7 +107,7 @@ describe("a machine", () => {
     const t = setup();
     tryIt("20", "0");
     bust(LOUD);
-    expect(screen.getByText("Yes! That's a Zero bug.")).toBeTruthy();
+    expect(screen.getByText("Yes! You found a bug: Zero.")).toBeTruthy();
     expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({
       verdict: "real",
       bug_kind: "zero",
@@ -120,7 +120,7 @@ describe("a machine", () => {
     click("Keep testing");
     tryIt("50", "0");
     bust(LOUD);
-    expect(screen.getByText(/You already found a Zero bug/)).toBeTruthy();
+    expect(screen.getByText(/You already found this bug: Zero/)).toBeTruthy();
     expect(t.busted).toHaveLength(1);
   });
 
@@ -128,7 +128,7 @@ describe("a machine", () => {
     const t = setup();
     tryIt("10", "3");
     bust(SILENT, "How many weeks to save");
-    expect(screen.getByText(/^Busted! That's a/)).toBeTruthy();
+    expect(screen.getByText(/^Busted! You found a bug/)).toBeTruthy();
     expect(screen.getByText("What's wrong: it doesn't follow “Round up to whole weeks”.")).toBeTruthy();
     click("Keep testing");
     expect(logged.find((e) => e.type === "bug_classified")?.payload).toMatchObject({ choice: "silent", rule: "weeks", correct_rules: ["round"], correct: false });
@@ -138,7 +138,7 @@ describe("a machine", () => {
     setup();
     tryIt("10", "3");
     bust(SILENT, "Round up to whole weeks");
-    expect(screen.getByText(/^Yes! That's a/)).toBeTruthy();
+    expect(screen.getByText(/^Yes! You found a bug/)).toBeTruthy();
     expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ class_correct: true, student_rule: "round" });
   });
 
@@ -187,12 +187,12 @@ describe("a machine", () => {
     const t = setup({ machine: "monster" });
     tryIt("Grizzlemonster22");
     bust(SILENT, "Up to 12 letters");
-    expect(screen.getByText(/^Yes! That's a Too long bug/)).toBeTruthy();
+    expect(screen.getByText(/^Yes! You found a bug: Too long/)).toBeTruthy();
     expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ bug_kind: "very_long", bug_kinds: ["wrong_type", "very_long"], counted: true, class_correct: true });
     // The numbers bug is still there to find, with this same input.
     click("Keep testing");
     bust(DIDNT_SAY);
-    expect(screen.getByText(/^Yes! That's a Has numbers bug/)).toBeTruthy();
+    expect(screen.getByText(/^Yes! You found a bug: Has numbers/)).toBeTruthy();
     click("Keep testing");
     expect(t.busted.map((b) => b.kind)).toEqual(["very_long", "wrong_type"]);
   });
@@ -223,7 +223,7 @@ describe("a machine", () => {
     click("How many weeks to save");
     click(/Money can't be below zero/);
     click(/Done/);
-    expect(screen.getByText(/^Yes! That's a Negative bug/)).toBeTruthy();
+    expect(screen.getByText(/^Yes! You found a bug: Negative/)).toBeTruthy();
     expect(logged.find((e) => e.type === "busted")?.payload).toMatchObject({ input_n: 1, expected_correct: true });
   });
 

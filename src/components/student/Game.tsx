@@ -70,9 +70,11 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
     saveGame(session.id, game);
   }, [session.id, game]);
 
-  // The teacher view follows along: the score is saved with each new find and
-  // each step through the apps (not every try, to keep storage writes down).
-  const reportKey = `${game.busted.length}|${game.screen}|${game.machineIndex}|${game.betweenStage ?? ""}`;
+  // The teacher view follows along: the score is saved with each new find,
+  // each app finished and each line question (about 12 writes a student; not
+  // every try or screen, because storage writes are paid).
+  const appsDone = game.machineIndex + (game.screen === "between" ? 1 : 0);
+  const reportKey = `${game.busted.length}|${appsDone}|${Object.keys(game.codePicks ?? {}).length}`;
   const reported = useRef("");
   useEffect(() => {
     if (reported.current === reportKey || game.screen === "end") return;

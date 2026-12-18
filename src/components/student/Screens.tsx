@@ -3,10 +3,9 @@
 import type { ReactNode } from "react";
 import { BigButton } from "@/components/ui";
 import type { SurveyQuestion } from "@/config/survey";
-import { shownText } from "@/lib/clean";
 import { logEvent } from "@/lib/logger";
 import type { BustedBug } from "@/lib/types";
-import { bugLabel, evaluate, MACHINES, type MachineId } from "@/machines";
+import { bugLabel } from "@/machines";
 
 // ------------------------------------------------------------- intake
 
@@ -92,7 +91,7 @@ export function EndScreen({
       <p className="text-2xl">
         Code: <b>{codePoints}</b> of {codeMax} points. Your score: <b>{score}</b>
       </p>
-      <p className="text-xl text-ink-soft">Obvious bugs 1 point, sneaky bugs 2, and 1 more for each right “What's wrong?”.</p>
+      <p className="text-xl text-ink-soft">Obvious bugs 1 point, sneaky bugs 2, and 1 more for each right “What&apos;s wrong?”.</p>
       <p className="text-2xl">Thank you for testing the AI&apos;s tools!</p>
       <div className="mt-2 flex flex-wrap justify-center gap-4">
         <BigButton onClick={onFinish}>I&apos;m finished</BigButton>
@@ -140,17 +139,4 @@ export function Code({ text, names }: { text: string; names: string[] }) {
       )}
     </>
   );
-}
-
-/**
- * What the app said for this bug's input, and what the fixed code would say:
- * the message in the fix, or the code's own "no" message, so the example
- * always matches the code on screen.
- */
-export function exampleOf(machine: MachineId, inputs: Record<string, string>, fixLine: string): { said: string; should: string } {
-  const e = evaluate(MACHINES[machine], inputs, { today: new Date() });
-  const say = (line: string) => /say (".*")$/.exec(line)?.[1];
-  const ownNo = MACHINES[machine].pseudocode.map(say).find(Boolean);
-  const should = say(fixLine) ?? (e.reference.type === "not_allowed" && ownNo ? ownNo : shownText(e.reference.text));
-  return { said: shownText(e.buggy.text), should };
 }

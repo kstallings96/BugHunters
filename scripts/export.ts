@@ -18,7 +18,7 @@ import { readStudySettings } from "@/config/study";
 import { computeMetrics, type MetricEvent, type MetricRow } from "@/lib/metrics";
 import { nicknameFor } from "@/lib/nickname";
 import { defaultLogDir, type SessionRow, type StudentRow } from "@/lib/server/storage";
-import { bugLabel, bugPointValue, bugVisibility, CATEGORY_LABEL, MACHINES, type Category, type MachineId } from "@/machines";
+import { bugLabel, bugPointValue, bugVisibility, CATEGORY_LABEL, MACHINES, ruleText, type Category, type MachineId } from "@/machines";
 
 const withNames = process.argv.includes("--names");
 const dir = process.env.LOG_DIR || defaultLogDir();
@@ -139,9 +139,23 @@ const VOTE: Record<string, string> = {
   unsure: "Not sure",
 };
 
-/** The opinion a student gave right after a Debatable Busted! (the next event), if any. */
+/** "What's wrong?" in Busted! (since Dec 2026). */
+const WRONG: Record<string, string> = { loud: "It looks broken", silent: "It doesn't follow the request", unspecified: "The request didn't say" };
+const wrongText = (app: string | null | undefined, classes: unknown, rules: unknown) =>
+  (Array.isArray(classes) ? classes : classes ? [classes] : [])
+    .map((c) => {
+      const names = (Array.isArray(rules) ? rules : rules ? [rules] : []).map((r) => (app && app in MACHINES ? ruleText(MACHINES[app as MachineId], String(r)) : String(r)));
+      return (WRONG[String(c)] ?? String(c)) + (c === "silent" && names.length ? ` (${names.join(", ")})` : "");
+    })
+    .join(" or ");
+
+/** What an AI choice was about: "whether prices show cents". */
+const choiceText = (app: string | null | undefined, id: unknown) =>
+  (app && app in MACHINES && MACHINES[app as MachineId].decisions?.find((d) => d.id === id)?.about) || String(id ?? "");
+
+/** The opinion a student gave with a Debatable Busted! (logged before the next Busted!), if any. */
 function voteText(ev: Event[], busted: Event): string {
-  const next = ev[ev.indexOf(busted) + 1];
+  const next = ev.slice(ev.indexOf(busted) + 1).find((e) => e.event_type !== "bug_classified");
   return next?.event_type === "debatable_vote" ? (VOTE[String(next.payload.vote)] ?? String(next.payload.vote)) : "";
 }
 
@@ -173,7 +187,7 @@ const WHO: [string, string][] = [
       ] as [string, string][])
     : []),
   ["Student code", "The code on the student's card, typed at login. The same code is used in the other apps, so this joins their data. Blank before Nov 5, 2026."],
-  ["Period", "Class period picked at login. Only sessions before Nov 5, 2026; the column is left out if there are none."],
+  ["Period", "Class period picked at login (before Nov 5, 2026, and again since the fall week, Dec 2026). The column is left out if there are none."],
   ["Nickname", "The bug-hunter nickname shown on screen and on the leaderboard (made from the session, never the name)."],
   ["Test login", 'Yes if the first name started with "Test" (or the link had ?test=1). Filter these out for analysis.'],
 ];
@@ -193,8 +207,10 @@ describe("Students", [
   ["Bug kinds found", "Which kinds, by app."],
   ["Loud bugs caught", 'Across the 3 apps: loud bugs caught, of the ones they saw, and of all the game has. Loud = the answer itself looked broken ("$???", "Infinity weeks", a blank name).'],
   ["Silent bugs caught", 'Across the 3 apps: silent bugs caught, of the ones they saw, and of all the game has. Silent = a normal-looking answer that was wrong for the request ("3 weeks" instead of 4, "Sale price: $48.00" for -20% off).'],
-  ["Code points", "Code questions after the 3 apps (required): 1 point per part right, out of 6."],
-  ["Score", `The leaderboard score the student saw: Bug points + code points. Before ${WEIGHTED_SCORE_SINCE}, every bug counted 1 point, so it was Bugs busted + code points.`],
+  ["AI choices found", 'Since the fall week: times they said "The request didn\'t say" about something the AI really had to decide (like cents on prices). Not bugs, so not in Bugs busted.'],
+  ["What's wrong right", 'Since the fall week: finds where their "What\'s wrong?" answer was right, out of all finds. 1 point each.'],
+  ["Code points", "Out of 6. Since the fall week: one line question after each app, 2 points if right on the first tap, 1 after the hint. Before: 3 code questions after the 3 apps, 1 point per part right."],
+  ["Score", `The leaderboard score the student saw: Bug points + code points. Before ${WEIGHTED_SCORE_SINCE}, every bug counted 1 point, so it was Bugs busted + code points. Since the fall week it also has 1 point per right "What's wrong?".`],
   ["Session ID", "Joins this row to the other sheets and the raw files."],
 ]);
 
@@ -250,8 +266,11 @@ describe("Busted", [
   ["App showed", "What the app answered."],
   ['"It should say" pick', "What the student said the right answer was (or I'm not sure)."],
   ['"It should say" right', "Yes if they picked the correct answer."],
-  ["Kind they picked", '"What kind of input broke it?" answer.'],
+  ["Kind they picked", '"What kind of input broke it?" answer. Not asked since the fall week.'],
   ["Kind right", "Yes if it names a bug this input really shows."],
+  ["What's wrong: their pick", 'Since the fall week: "It looks broken", "It doesn\'t follow the request" (and the rule they tapped) or "The request didn\'t say".'],
+  ["What's wrong: answer", "Every answer that counts as right for this input. Blank if the app was right."],
+  ["What's wrong right", "Yes if their pick was one of those (and the rule matched)."],
   ["Verdict", '"Real bug", "Not a bug" (false alarm) or "Debatable".'],
   ["Bug credited", "Which bug got credit."],
   ["Counted", "Yes if it added to their score (not a kind they had already found on this app)."],
@@ -268,6 +287,23 @@ describe("Code questions", [
   ["Their fix", "The fixed line (or the missing check) they picked."],
   ["Fix right", "Yes if it was the one that works for every input (the other choices are near misses)."],
   ["Right place", '"A check is missing" questions: did they put the check in a spot where it works?'],
+]);
+
+describe("After each app", [
+  ...WHO,
+  ["App", "Which app. One row per app, since the fall week (Dec 2026)."],
+  ["Rules they tapped", 'Before testing: the parts of the request they tapped for "Tap the rules in the request".'],
+  ["Rules in the request", "The app's rules."],
+  ["Tapped every rule, nothing else", "Yes if it matched exactly. They're never told."],
+  ["Bug asked about", "The bug in the line question: the first one they found here, or one they missed."],
+  ["They found it", "Yes if they found it; No if it was one they missed."],
+  ["Question", '"Which line made this bug?" or, when a check is missing, "Which line should the check go after?"'],
+  ["First tap", "The line they tapped first."],
+  ["Second tap", "After the hint (blank if the first was right)."],
+  ["Right lines", "Every line that counts as right."],
+  ["Line points", "2 right on the first tap, 1 after the hint, otherwise 0."],
+  ["Looked at real code", 'Yes if they tapped "Show real code".'],
+  ["Fix prompt", '"What would you tell the AI to fix this?", exactly as typed. Not scored.'],
 ]);
 
 describe("raw/ folder", [
@@ -313,6 +349,7 @@ async function main() {
   const tryRows: Row[] = [];
   const bustRows: Row[] = [];
   const codeRows: Row[] = [];
+  const afterRows: Row[] = [];
   const rawSessions: Record<string, unknown>[] = [];
   const rawEvents: Record<string, unknown>[] = [];
   const rawMetrics: Record<string, unknown>[] = [];
@@ -326,8 +363,12 @@ async function main() {
     const minutes = Math.round((Date.parse(end ?? last) - Date.parse(s.started_at)) / 6000) / 10;
     const busts = ev.filter((e) => e.event_type === "busted");
     const counted = busts.filter((b) => b.payload.counted === true);
-    const measured = counted.filter((b) => b.step === "machine");
-    const codes = ev.filter((e) => e.event_type === "guilty_line_attempt");
+    const found = counted.filter((b) => b.step === "machine");
+    const measured = found.filter((b) => b.payload.bug_kind !== "decided");
+    const classified = found.filter((b) => typeof b.payload.class_correct === "boolean");
+    const classPoints = classified.filter((b) => b.payload.class_correct === true).length;
+    // Old code questions, or the line question's final tap (the one with points).
+    const codes = ev.filter((e) => e.event_type === "guilty_line_attempt" || (e.event_type === "code_line_pick" && typeof e.payload.points === "number"));
     const bugPoints = measured.reduce((n, b) => n + bugPointValue(String(b.payload.output_shown ?? "")), 0);
 
     studentRows.push({
@@ -348,8 +389,10 @@ async function main() {
         .join("; "),
       "Loud bugs caught": caughtOf(metrics, "loud"),
       "Silent bugs caught": caughtOf(metrics, "silent"),
+      "AI choices found": classified.length ? found.length - measured.length : "",
+      "What's wrong right": classified.length ? `${classPoints} of ${classified.length}` : "",
       "Code points": codes.length ? codes.reduce((n, c) => n + codePointsOf(c.payload), 0) : "",
-      Score: (s.started_at >= WEIGHTED_SCORE_SINCE ? bugPoints : measured.length) + codes.reduce((n, c) => n + codePointsOf(c.payload), 0),
+      Score: (s.started_at >= WEIGHTED_SCORE_SINCE ? bugPoints : measured.length) + classPoints + codes.reduce((n, c) => n + codePointsOf(c.payload), 0),
       "Session ID": s.id,
     });
 
@@ -420,8 +463,11 @@ async function main() {
           '"It should say" right': yes(p.expected_correct),
           "Kind they picked": STUDENT_LABEL_TEXT[String(p.student_label)] ?? String(p.student_label ?? ""),
           "Kind right": yes(p.label_agreement),
+          "What's wrong: their pick": wrongText(app, p.student_class, p.student_rule),
+          "What's wrong: answer": wrongText(app, p.correct_classes, p.correct_rules),
+          "What's wrong right": yes(p.class_correct),
           Verdict: p.unclear_message ? "Debatable (unclear message)" : (VERDICT[String(p.verdict)] ?? String(p.verdict ?? "")),
-          "Bug credited": kindName(app, p.bug_kind),
+          "Bug credited": p.bug_kind === "decided" ? `AI choice: ${choiceText(app, p.decision)}` : kindName(app, p.bug_kind),
           Counted: yes(p.counted),
           "Their opinion": voteText(ev, e),
           "Session ID": s.id,
@@ -442,6 +488,31 @@ async function main() {
         });
       }
       rawEvents.push({ session_id: s.id, is_test: s.is_test, seq: e.seq, client_ts: e.client_ts, server_ts: e.server_ts, step: e.step, machine: e.machine, event_type: e.event_type, payload: e.payload });
+    }
+
+    for (const id of s.machine_order) {
+      const rules = ev.find((e) => e.event_type === "request_rules_tagged" && e.machine === id)?.payload;
+      const picks = ev.filter((e) => e.event_type === "code_line_pick" && e.payload.bug_machine === id).map((e) => e.payload);
+      const fix = ev.find((e) => e.event_type === "fix_prompt" && e.payload.bug_machine === id)?.payload;
+      if (!rules && !picks.length && !fix) continue;
+      const q = picks[0] ?? fix;
+      afterRows.push({
+        ...who(s),
+        App: appName(id),
+        "Rules they tapped": ((rules?.tapped as string[] | undefined) ?? []).join(" | "),
+        "Rules in the request": ((rules?.rules as string[] | undefined) ?? []).map((r) => ruleText(MACHINES[id as MachineId], r)).join(" | "),
+        "Tapped every rule, nothing else": yes(rules?.all_match),
+        "Bug asked about": !q ? "" : q.bug_kind === "decided" ? `AI choice: ${choiceText(id, q.decision)}` : kindName(id, q.bug_kind),
+        "They found it": yes(q?.bug_found),
+        Question: !picks.length ? "" : picks[0].ask === "missing" ? "Where should the check go?" : "Which line made it?",
+        "First tap": (picks[0]?.line as number) ?? "",
+        "Second tap": (picks[1]?.line as number) ?? "",
+        "Right lines": ((picks[0]?.right_lines as number[] | undefined) ?? []).join(", "),
+        "Line points": (picks.at(-1)?.points as number) ?? "",
+        "Looked at real code": picks.length ? yes(ev.some((e) => e.event_type === "real_code_toggle" && e.payload.bug_machine === id)) : "",
+        "Fix prompt": String(fix?.text ?? ""),
+        "Session ID": s.id,
+      });
     }
 
     const st = students.get(s.student_id);
@@ -493,7 +564,8 @@ async function main() {
     ["Per app", "One student × one of the three apps: how they tested it. The study measures."],
     ["Tries", "Every input a student tried, what the app showed, and what it should have shown."],
     ["Busted", "Every time a student called Busted!, what they said, and how it was scored."],
-    ["Code questions", "The 3 code questions after the apps (required; part of the score)."],
+    ["After each app", "One student × one app since the fall week: rules tapped, the line question and the fix prompt."],
+    ["Code questions", "Before the fall week: the 3 code questions after the apps (required; part of the score)."],
     ["raw/ folder", "The same data as CSV files for stats software."],
     [],
     ["Sheet", "Column", "What it means"],
@@ -501,13 +573,14 @@ async function main() {
   ];
   for (const l of lines) readme.addRow(l);
   readme.getRow(1).font = { bold: true, size: 16 };
-  for (const r of [7, 15]) readme.getRow(r).font = { bold: true };
+  for (const r of [7, 16]) readme.getRow(r).font = { bold: true };
   readme.getColumn(3).alignment = { wrapText: true, vertical: "top" };
 
   addSheet(wb, "Students", studentRows, { "Bug kinds found": 50, "App order": 44, "Session ID": 38, Started: 16, Finished: 16 });
   addSheet(wb, "Per app", appRows, { "Which input kinds": 40, "Which bugs": 36, "Kinds reused (Monster only)": 30, "Session ID": 38 });
   addSheet(wb, "Tries", tryRows, { Typed: 34, "App showed": 30, "Should say": 34, "Input kinds": 28, "Bug kinds": 28, "Session ID": 38 });
   addSheet(wb, "Busted", bustRows, { Typed: 30, "App showed": 26, '"It should say" pick': 34, "Session ID": 38 });
+  addSheet(wb, "After each app", afterRows, { "Rules they tapped": 44, "Rules in the request": 44, "Fix prompt": 60, "Session ID": 38 });
   addSheet(wb, "Code questions", codeRows, { "Their fix": 70, "Session ID": 38 });
 
   const out = path.join(dir, "exports", new Date().toISOString().replace(/[:.]/g, "-") + (withNames ? "-with-names" : ""));
