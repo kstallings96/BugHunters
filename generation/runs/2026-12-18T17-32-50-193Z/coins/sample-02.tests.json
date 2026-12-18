@@ -1,0 +1,38 @@
+[
+  {
+    "inputs": {
+      "coins": "10 gold coins"
+    },
+    "expects": "20 gold coins"
+  },
+  {
+    "inputs": {
+      "coins": "5 silver"
+    },
+    "expects": "10 silver"
+  },
+  {
+    "inputs": {
+      "coins": "100 copper pieces of eight"
+    },
+    "expects": "200 copper pieces of eight"
+  },
+  {
+    "inputs": {
+      "coins": "0 nothing"
+    },
+    "expects": "0 nothing"
+  },
+  {
+    "inputs": {
+      "coins": "-5 debt"
+    },
+    "expects": "-10 debt"
+  },
+  {
+    "inputs": {
+      "coins": "2.5 credits"
+    },
+    "expects": "4 credits"
+  }
+]

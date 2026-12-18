@@ -1,0 +1,72 @@
+[
+  {
+    "inputs": {
+      "cost": "100",
+      "gems": "20"
+    },
+    "expects": "5 levels"
+  },
+  {
+    "inputs": {
+      "cost": "10",
+      "gems": "20"
+    },
+    "expects": "1 level"
+  },
+  {
+    "inputs": {
+      "cost": "105",
+      "gems": "20"
+    },
+    "expects": "6 levels"
+  },
+  {
+    "inputs": {
+      "cost": "0",
+      "gems": "20"
+    },
+    "expects": "0 levels"
+  },
+  {
+    "inputs": {
+      "cost": "100",
+      "gems": "0"
+    },
+    "expects": "Invalid input"
+  },
+  {
+    "inputs": {
+      "cost": "abc",
+      "gems": "20"
+    },
+    "expects": "Invalid input"
+  },
+  {
+    "inputs": {
+      "cost": "100",
+      "gems": "-5"
+    },
+    "expects": "Invalid input"
+  },
+  {
+    "inputs": {
+      "cost": "10.5",
+      "gems": "2.5"
+    },
+    "expects": "5 levels"
+  },
+  {
+    "inputs": {
+      "cost": "50",
+      "gems": "50"
+    },
+    "expects": "1 level"
+  },
+  {
+    "inputs": {
+      "cost": "99",
+      "gems": "100"
+    },
+    "expects": "1 level"
+  }
+]

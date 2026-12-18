@@ -1,4 +1,7 @@
 import { allowance } from "./allowance";
+import { coins } from "./coins";
+import { gamesale } from "./gamesale";
+import { gems } from "./gems";
 import { monster } from "./monster";
 import { sale } from "./sale";
 import { savings } from "./savings";
@@ -10,14 +13,20 @@ export * from "./types";
 export * from "./labels";
 
 export const MACHINES: Record<MachineId, Machine> = {
+  coins,
+  gems,
+  gamesale,
+  monster,
   allowance,
   savings,
   sale,
-  monster,
 };
 
+/** The practice app. */
+export const PRACTICE_APP: MachineId = "coins";
+
 /** The two number machines; one of them goes first (counterbalanced). */
-export const NUMBER_MACHINES: MachineId[] = ["savings", "sale"];
+export const NUMBER_MACHINES: MachineId[] = ["gems", "gamesale"];
 
 export function categorize(machine: Machine, inputs: Inputs, ctx: Context): Category[] {
   const cats: Category[] = [];

@@ -4,7 +4,7 @@
  * app. The API key is read from .env.local and never logged.
  *
  *   npm run gen -- selftest                      check the harness on the hand-written apps
- *   npm run gen -- generate [--n 15] [--only savings]
+ *   npm run gen -- generate [--n 15] [--only gems,gamesale]
  *   npm run gen -- harness generation/runs/<run> frequency table for a run
  *
  * Every run folder records provider, model (as the API reported it), date,
@@ -64,7 +64,7 @@ async function generate() {
   const targets: { id: string; prompt: string; functionName: string; params: string[] }[] = [
     ...GEN_SPECS.map((s) => ({ id: s.machine, prompt: `${s.kidPrompt}\n\n${s.format}`, functionName: s.functionName, params: s.params })),
     { id: "raffle", prompt: `${RAFFLE_GEN.kidPrompt}\n\n${RAFFLE_GEN.format}`, functionName: RAFFLE_GEN.functionName, params: ["namesText"] },
-  ].filter((t) => !only || t.id === only);
+  ].filter((t) => !only || only.split(",").includes(t.id));
 
   const meta = { provider: "OpenRouter", requested_model: MODEL, reported_models: new Set<string>(), date: new Date().toISOString(), settings: SETTINGS, samples_per_machine: n, prompts: {} as Record<string, unknown> };
   for (const t of targets) {

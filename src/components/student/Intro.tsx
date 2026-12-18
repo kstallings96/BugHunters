@@ -4,7 +4,7 @@ import { useState } from "react";
 import { BigButton } from "@/components/ui";
 import { DISCLOSURE, DISCLOSURE_LINE } from "@/config/disclosure";
 import { logEvent } from "@/lib/logger";
-import { requestPhrases, type Machine } from "@/machines";
+import { MACHINES, PRACTICE_APP, requestPhrases, type Machine } from "@/machines";
 
 /**
  * Intro screens 1 and 2: an AI built these apps, and your job is to check
@@ -27,7 +27,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
           <h1 className="text-4xl font-bold">An AI built these apps.</h1>
           <div className="flex flex-col gap-3 rounded-3xl border-2 border-line bg-card p-5">
             <div className="flex justify-end">
-              <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-teal px-5 py-3 text-xl text-white">Make an app that doubles my allowance.</p>
+              <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-teal px-5 py-3 text-xl text-white">{MACHINES[PRACTICE_APP].prompt}</p>
             </div>
             <div className="flex items-end gap-2">
               <span className="text-3xl" aria-hidden="true">
@@ -86,7 +86,7 @@ export function Ready({ count, nickname, onStart }: { count: number; nickname: s
       <dl className="flex w-full flex-col gap-2 rounded-2xl border-4 border-amber bg-amber-soft px-5 py-3 text-left text-xl">
         <div className="flex items-center gap-4">
           <dt className="w-24 shrink-0 font-bold">Obvious</dt>
-          <dd className="flex-1">The answer looks broken, like $???</dd>
+          <dd className="flex-1">The answer looks broken, like ???</dd>
           <dd className="shrink-0 font-bold">1 point</dd>
         </div>
         <div className="flex items-center gap-4">

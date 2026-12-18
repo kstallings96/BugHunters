@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { INTAKE } from "@/config/survey";
 import { endSession, logEvent, setStep } from "@/lib/logger";
 import type { ClientSession } from "@/lib/types";
-import { classify, MACHINES, type Category, type MachineId } from "@/machines";
+import { classify, MACHINES, PRACTICE_APP, type Category, type MachineId } from "@/machines";
 import { BigButton, Modal } from "@/components/ui";
 import { clean, shownText } from "@/lib/clean";
 import { nicknameFor } from "@/lib/nickname";
@@ -52,7 +52,7 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
   const started = useRef(false);
   const machineFor = (g: GameState): MachineId | "raffle" | null =>
     g.screen === "tutorial"
-      ? "allowance"
+      ? PRACTICE_APP
       : g.screen === "briefing" || g.screen === "machine" || g.screen === "between"
         ? session.machineOrder[g.machineIndex]
         : null;
@@ -154,7 +154,7 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
       body = (
         <Tutorial
           game={game}
-          onTry={(t) => addTry("allowance", t)}
+          onTry={(t) => addTry(PRACTICE_APP, t)}
           onBug={(kind) => setGame((g) => ({ ...g, practiceFound: [...(g.practiceFound ?? []), kind] }))}
           onDone={() => go("ready")}
         />
@@ -277,7 +277,7 @@ export function Game({ session, onFinish }: { session: ClientSession; onFinish: 
 // ----------------------------------------------------------- tutorial
 
 /**
- * Intro screen 3: a guided demo on the Allowance Doubler. Speech bubbles
+ * Intro screen 3: a guided demo on the Coin Doubler. Speech bubbles
  * walk through it: type 10 (it works), try different kinds of input until
  * it breaks, Busted!, then find a second, different kind of bug, so
  * students learn that apps usually have more than one. Hints show inside
@@ -295,7 +295,7 @@ function Tutorial({
   onBug: (kind: Category) => void;
   onDone: () => void;
 }) {
-  const tries = game.tries.allowance ?? [];
+  const tries = game.tries[PRACTICE_APP] ?? [];
   const found = game.practiceFound ?? [];
   const stage = practiceStage(tries, found);
   const isNew = (k: Category) => !found.some((f) => practiceKind(f) === practiceKind(k));
@@ -330,7 +330,7 @@ function Tutorial({
 
   return (
     <MachineStep
-      machine={MACHINES.allowance}
+      machine={MACHINES[PRACTICE_APP]}
       tries={tries}
       onTry={onTry}
       isNewKind={isNew}
@@ -339,7 +339,7 @@ function Tutorial({
         if (found.length + 1 >= PRACTICE_BUGS) onDone();
         else onBug(r.kind);
       }}
-      highlightField={stage === 3 || stage === 5 ? undefined : "allowance"}
+      highlightField={stage === 3 || stage === 5 ? undefined : "coins"}
       pulseBusted={stage === 3 || stage === 5}
       guide={{
         inputTip: inputTip[stage],
@@ -394,15 +394,17 @@ export function bugCoach(t: Try | undefined, again = false): string {
 
 /** Practice, in Busted!: which answer to "What's wrong?" fits this try, and why. */
 export function classTip(t: Try): string {
-  const c = t.revealsBug ? classify(MACHINES.allowance, t) : null;
+  const c = t.revealsBug ? classify(MACHINES[PRACTICE_APP], t) : null;
   if (!c) return "This one worked. Pick the try that broke it.";
-  if (c.classes[0] === "loud") return `“${shownText(t.output.text)}” isn't an amount of money. Tap “It looks broken”.`;
-  return `That isn't ${shownText(t.inputs.allowance ?? "")} doubled. Tap “It doesn't follow the request”, then the rule.`;
+  if (c.classes[0] === "loud") return `“${shownText(t.output.text)}” isn't a number of coins. Tap “It looks broken”.`;
+  if (c.classes[0] === "unspecified") return "The request doesn't say what to do with a number below zero. Tap “The request didn't say, so the AI decided”.";
+  return `That isn't ${shownText(t.inputs.coins ?? "")} doubled. Tap “It doesn't follow the request”, then the rule.`;
 }
 
 /** Why a practice try is a bug, in a few words ("cat" isn't a number). */
 export function whyBug(t: Try): string {
   if (t.bugKind === "empty" || t.bugKind === "spaces_only") return "You left it blank";
-  if (t.bugKind === "negative") return "An allowance can't be below zero";
-  return `"${clean(t.inputs.allowance ?? "")}" isn't a number`;
+  if (t.bugKind === "negative") return "You can't have fewer than 0 coins";
+  if (t.bugKind === "decimal") return `${clean(t.inputs.coins ?? "").trim()} doubled is ${Number(t.inputs.coins) * 2}`;
+  return `"${clean(t.inputs.coins ?? "")}" isn't a number`;
 }

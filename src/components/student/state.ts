@@ -113,6 +113,7 @@ const PRACTICE_KIND: Partial<Record<Category, string>> = {
   spaces_only: "blank",
   zero: "zero",
   negative: "a negative number",
+  decimal: "a decimal",
 };
 export const practiceKind = (k: Category): string => PRACTICE_KIND[k] ?? k;
 

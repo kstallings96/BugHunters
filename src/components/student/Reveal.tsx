@@ -8,7 +8,7 @@ import { describeInputs, exampleOf, findsFor, GROUP_TITLE } from "@/lib/finds";
 import { logEvent } from "@/lib/logger";
 import type { BustedBug } from "@/lib/types";
 import { AI_SOURCE } from "@/machines/ai/source";
-import { bugLabel, categorize, evaluate, MACHINES, type MachineId } from "@/machines";
+import { bugLabel, bugVisibility, categorize, evaluate, MACHINES, type MachineId } from "@/machines";
 import { Code, codeNames } from "./Screens";
 import { lineAnswer, lineQuestionFor, linePoints, type BetweenStage, type LineQuestion } from "./state";
 
@@ -147,9 +147,12 @@ function BugExample({ q }: { q: LineQuestion }) {
     );
   }
   const ex = exampleOf(q.machine, q.inputs, lineAnswer(q).fix);
+  // A bug in something the request left open has no one right answer.
+  const said = evaluate(m, q.inputs, { today: new Date() });
+  const open = bugVisibility(said.buggy.text) === "silent" && !m.bugs.find((b) => b.kind === q.kind)?.rule;
   return (
     <p className="rounded-2xl border-2 border-line bg-card px-4 py-2 text-xl leading-snug">
-      You type <b>{typed}</b> → it says <b className="text-danger">{ex.said}</b> → it should say <b className="text-teal">{ex.should}</b>
+      You type <b>{typed}</b> → it says <b className="text-danger">{ex.said}</b> → {open ? "The request didn't say, but it could say" : "it should say"} <b className="text-teal">{ex.should}</b>
     </p>
   );
 }
@@ -259,7 +262,7 @@ function RealCode({ machine, highlight }: { machine: MachineId; highlight: numbe
   const lines = (AI_SOURCE[machine] ?? "").split("\n");
   const planted = MACHINES[machine].plantedLines ?? [];
   return (
-    <ol className="flex flex-col rounded-2xl border-4 border-ink bg-[#0f172a] px-3 py-2 font-mono text-lg leading-relaxed text-[#e2e8f0]">
+    <ol className={`flex flex-col rounded-2xl border-4 border-ink bg-[#0f172a] px-3 py-2 font-mono text-[#e2e8f0] ${lines.length > 9 ? "text-base leading-snug" : "text-lg leading-relaxed"}`}>
       {lines.map((l, i) => (
         <li key={i} className={`flex gap-3 rounded-lg px-2 whitespace-pre ${highlight.includes(i + 1) ? "bg-teal text-white" : ""}`}>
           <span className="w-6 shrink-0 text-right opacity-50">{i + 1}</span>

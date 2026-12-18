@@ -8,6 +8,10 @@ import type { Inputs, MachineId } from "@/machines/types";
  *     research team changed (they would fail on the app students see):
  *       { price: "100", saved: "30" } expects "4 weeks"  (rounding, planted)
  *       { price: "100", saved: "0" }  expects "Invalid input"  (zero, planted)
+ *   - gems: one test is left out for the same reason:
+ *       { cost: "abc", gems: "10" } expects "0 levels"  (words as the cost, planted)
+ *     The AI's other tests all pass with the planted rounding line too: it
+ *     never tried a number that rounds down.
  *   - "NaN" in an expected answer is shown as "???", like the app shows it.
  * tests/aiTests.test.ts checks every test here passes on the app as shown.
  */
@@ -20,6 +24,26 @@ export interface AiTest {
 }
 
 export const AI_TESTS: Partial<Record<MachineId, AiTest[]>> = {
+  // generation/runs/2026-12-18T17-32-50-193Z/gems/sample-08.tests.json
+  gems: [
+    { inputs: { cost: "100", gems: "10" }, expects: "10 levels" },
+    { inputs: { cost: "10", gems: "10" }, expects: "1 level" },
+    { inputs: { cost: "15", gems: "10" }, expects: "2 levels" },
+    { inputs: { cost: "0", gems: "10" }, expects: "0 levels" },
+    { inputs: { cost: "100", gems: "0" }, expects: "0 levels" },
+    { inputs: { cost: "100", gems: "-5" }, expects: "0 levels" },
+    { inputs: { cost: "100", gems: "xyz" }, expects: "0 levels" },
+    { inputs: { cost: "5.5", gems: "2" }, expects: "3 levels" },
+  ],
+  // generation/runs/2026-12-18T17-32-50-193Z/gamesale/sample-14.tests.json
+  gamesale: [
+    { inputs: { price: "100", off: "20" }, expects: "Sale price: $80.00" },
+    { inputs: { price: "50.50", off: "10" }, expects: "Sale price: $45.45" },
+    { inputs: { price: "200", off: "0" }, expects: "Sale price: $200.00" },
+    { inputs: { price: "100", off: "100" }, expects: "Sale price: $0.00" },
+    { inputs: { price: "9.99", off: "15" }, expects: "Sale price: $8.49" },
+    { inputs: { price: "abc", off: "10" }, expects: "Sale price: $NaN" },
+  ],
   // generation/runs/2026-10-13T17-15-39-803Z/savings/sample-03.tests.json
   savings: [
     { inputs: { price: "100", saved: "20" }, expects: "5 weeks" },

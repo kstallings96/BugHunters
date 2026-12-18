@@ -205,7 +205,7 @@ describe("Students", [
   ["Bugs busted (3 apps)", "Different bugs found in the three apps (each kind counts once per app)."],
   ["Bug points", "Those bugs weighted: 2 points for a silent bug, 1 for a loud one, going by what the app showed for the input they busted."],
   ["Bug kinds found", "Which kinds, by app."],
-  ["Loud bugs caught", 'Across the 3 apps: loud bugs caught, of the ones they saw, and of all the game has. Loud = the answer itself looked broken ("$???", "Infinity weeks", a blank name).'],
+  ["Loud bugs caught", 'Across the 3 apps: loud bugs caught, of the ones they saw, and of all the game has. Loud = the answer itself looked broken ("$???", "??? levels", a blank name).'],
   ["Silent bugs caught", 'Across the 3 apps: silent bugs caught, of the ones they saw, and of all the game has. Silent = a normal-looking answer that was wrong for the request ("3 weeks" instead of 4, "Sale price: $48.00" for -20% off).'],
   ["AI choices found", 'Since the fall week: times they said "The request didn\'t say" about something the AI really had to decide (like cents on prices). Not bugs, so not in Bugs busted.'],
   ["What's wrong right", 'Since the fall week: finds where their "What\'s wrong?" answer was right, out of all finds. 1 point each.'],
@@ -216,7 +216,7 @@ describe("Students", [
 
 describe("Per app", [
   ...WHO,
-  ["App", "Savings Planner, Sale Price or Monster Namer."],
+  ["App", "Gem Shop, Game Sale or Monster Namer. Before Dec 2026: Savings Planner, Sale Price or Monster Namer."],
   ["Position", "1st, 2nd or 3rd app this student saw."],
   ["Reveal group", "As on Students."],
   ["Tries", 'Inputs tried ("Try it" taps). No limit since Oct 29, 2026 (before that, up to 8).'],
@@ -238,8 +238,8 @@ describe("Per app", [
   ["Loud bugs caught", "Of those, how many they called Busted! on."],
   ["Silent bugs seen", 'Different bugs it showed them with a normal-looking but wrong answer ("3 weeks" instead of 4, a name cut off at 12 letters).'],
   ["Silent bugs caught", "Of those, how many they called Busted! on. Seen but not caught = the wrong answer was on screen and went unnoticed."],
-  ["Loud bugs possible", "How many different loud bugs this app can show at all (Savings 1, Sale Price 4, Monster Namer 2; the same for every student). Caught ÷ possible compares students on one scale."],
-  ["Silent bugs possible", "How many different silent bugs this app can show at all (Savings 4, Sale Price 4, Monster Namer 4)."],
+  ["Loud bugs possible", "How many different loud bugs this app can show at all (Gem Shop 4, Game Sale 4, Monster Namer 2; before Dec 2026, Savings 1, Sale Price 4; the same for every student). Caught ÷ possible compares students on one scale."],
+  ["Silent bugs possible", "How many different silent bugs this app can show at all (Gem Shop 7, Game Sale 4, Monster Namer 4; before Dec 2026, Savings 4, Sale Price 4)."],
   ["Kinds reused (Monster only)", "Input kinds tried on the Monster Namer that they had first tried on a number app: does the testing transfer to text?"],
   ["Saw nudge", 'Yes if "Ready for the next app?" appeared (3 minutes in until Oct 29, 2026; 5 minutes since). It never moves them on by itself.'],
   ["Used all 8 tries", "Yes if they ran out of tries on this app. Only sessions before Oct 29, 2026, when there was an 8-try limit."],
@@ -247,7 +247,7 @@ describe("Per app", [
 
 describe("Tries", [
   ...WHO,
-  ["App", "Which app (Practice = the Allowance Doubler tutorial)."],
+  ["App", "Which app (Practice = the tutorial: Coin Doubler since Dec 2026, Allowance Doubler before)."],
   ["Try #", "1 to 8, in order."],
   ["Typed", "Exactly what the student typed in each box."],
   ["App showed", "What the AI's app answered."],
@@ -436,7 +436,7 @@ async function main() {
     for (const e of ev) {
       const p = e.payload;
       const app = e.machine;
-      const appLabel = e.step === "tutorial" ? "Practice (Allowance Doubler)" : appName(app);
+      const appLabel = e.step === "tutorial" ? `Practice (${appName(app ?? "allowance")})` : appName(app);
       if (e.event_type === "input_submit") {
         const kinds = (p.bug_kinds as string[] | undefined) ?? (p.bug_kind ? [p.bug_kind as string] : []);
         tryRows.push({

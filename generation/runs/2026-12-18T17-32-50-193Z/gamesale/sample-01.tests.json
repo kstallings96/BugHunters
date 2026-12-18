@@ -1,0 +1,58 @@
+[
+  {
+    "inputs": {
+      "price": "100",
+      "off": "20"
+    },
+    "expects": "Sale price: $80.00"
+  },
+  {
+    "inputs": {
+      "price": "50.50",
+      "off": "10"
+    },
+    "expects": "Sale price: $45.45"
+  },
+  {
+    "inputs": {
+      "price": "100",
+      "off": "0"
+    },
+    "expects": "Sale price: $100.00"
+  },
+  {
+    "inputs": {
+      "price": "100",
+      "off": "100"
+    },
+    "expects": "Sale price: $0.00"
+  },
+  {
+    "inputs": {
+      "price": "0",
+      "off": "50"
+    },
+    "expects": "Sale price: $0.00"
+  },
+  {
+    "inputs": {
+      "price": "29.99",
+      "off": "15.5"
+    },
+    "expects": "Sale price: $25.34"
+  },
+  {
+    "inputs": {
+      "price": "abc",
+      "off": "20"
+    },
+    "expects": "Sale price: $NaN"
+  },
+  {
+    "inputs": {
+      "price": "100",
+      "off": "xyz"
+    },
+    "expects": "Sale price: $NaN"
+  }
+]

@@ -38,7 +38,7 @@ describe("line question after each app", () => {
     expect(a.lines.every((l) => l >= 1 && l <= MACHINES.monster.pseudocode.length)).toBe(true);
   });
   it("every bug and AI choice has a hint and a line on screen", () => {
-    for (const id of ["savings", "sale", "monster"] as const) {
+    for (const id of ["gems", "gamesale", "savings", "sale", "monster"] as const) {
       const m = MACHINES[id];
       for (const b of m.bugs) {
         expect(b.hint, `${id} ${b.kind}`).toBeTruthy();
@@ -78,7 +78,7 @@ describe("line question after each app", () => {
       }
   });
   it("the code calls every box by its label on screen", () => {
-    for (const id of ["savings", "sale", "monster"] as const) {
+    for (const id of ["gems", "gamesale", "savings", "sale", "monster"] as const) {
       const m = MACHINES[id];
       const labels = m.fields.map((f) => f.label.replace(/\s*\(.*\)$/, ""));
       const lines = [...m.pseudocode, ...m.bugs.flatMap((b) => m.fixFor(b.kind, b.example).options)];
@@ -88,7 +88,7 @@ describe("line question after each app", () => {
         // Names in the code are the labels in lowercase ("% off", not "off").
         for (const f of m.fields) {
           const name = f.label.replace(/\s*\(.*\)$/, "").toLowerCase();
-          if (name !== f.id) expect(line.replace(new RegExp(name.replace(/[%$]/g, "\\$&"), "gi"), ""), `${id}: ${line}`).not.toMatch(new RegExp(`\\b${f.id}\\b`));
+          if (name !== f.id) expect(line.replace(new RegExp(name.replace(/[%$]/g, "\\$&"), "gi"), ""), `${id}: ${line}`).not.toMatch(new RegExp(`\\b${f.id}\\b(?![^"]*"$)`));
         }
       }
     }

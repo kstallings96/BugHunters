@@ -101,6 +101,62 @@ export const GEN_SPECS: GenSpec[] = [
       { name: "Mega-Bob" },
     ],
   },
+  // --- Fall week (Dec 2026): apps that feel like parts of a game. The prompt is
+  // exactly the request students see. Nothing in FORMAT may answer a "who
+  // decided?" question (0 gems a level, cents on prices).
+  {
+    machine: "coins",
+    functionName: "doubleCoins",
+    params: ["coins"],
+    kidPrompt: "Make a power-up that doubles my coins.",
+    format: `${FORMAT_COMMON} Name it doubleCoins(coins). For an answer, return it like "20 coins".`,
+    battery: [{ coins: "10" }, { coins: "0" }, { coins: "7" }, { coins: "2.5" }, { coins: "cat" }, { coins: "" }, { coins: "   " }, { coins: "-5" }, { coins: "1.2.3" }, { coins: "10!" }],
+  },
+  {
+    machine: "gems",
+    functionName: "levelsToPlay",
+    params: ["cost", "gems"],
+    kidPrompt: "How many levels to play to save up for an item? Each level gives the same gems. Round up to whole levels.",
+    format: `${FORMAT_COMMON} Name it levelsToPlay(itemCost, gemsPerLevel). For an answer, return it like "4 levels" (or "1 level").`,
+    battery: [
+      { cost: "20", gems: "5" },
+      { cost: "10", gems: "3" },
+      { cost: "100", gems: "30" },
+      { cost: "20", gems: "20" },
+      { cost: "0", gems: "5" },
+      { cost: "20", gems: "0" },
+      { cost: "-20", gems: "5" },
+      { cost: "20", gems: "-5" },
+      { cost: "", gems: "5" },
+      { cost: "20", gems: "   " },
+      { cost: "twenty", gems: "5" },
+      { cost: "1.2.3", gems: "1" },
+      { cost: "20%", gems: "5" },
+      { cost: " 20", gems: "5" },
+    ],
+  },
+  {
+    machine: "gamesale",
+    functionName: "salePrice",
+    params: ["price", "off"],
+    kidPrompt: "Show the sale price in the game shop. Discounts go from 0% to 100%.",
+    format: `${FORMAT_COMMON} Name it salePrice(price, percentOff). For an answer, start it with "Sale price: $".`,
+    battery: [
+      { price: "40", off: "25" },
+      { price: "19.99", off: "15" },
+      { price: "40", off: "0" },
+      { price: "40", off: "100" },
+      { price: "40", off: "25%" },
+      { price: "40", off: "150" },
+      { price: "40", off: "-20" },
+      { price: "-40", off: "25" },
+      { price: "", off: "25" },
+      { price: "40", off: "   " },
+      { price: "40", off: "half" },
+      { price: "1.2.3", off: "25" },
+      { price: "$40", off: "25" },
+    ],
+  },
 ];
 
 /** Raffle Picker is random, so it gets its own statistical checks (see harness). */

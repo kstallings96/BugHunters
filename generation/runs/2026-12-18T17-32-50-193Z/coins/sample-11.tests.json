@@ -1,0 +1,44 @@
+[
+  {
+    "inputs": {
+      "coins": "10 coins"
+    },
+    "expects": "20 coins"
+  },
+  {
+    "inputs": {
+      "coins": "5 gold"
+    },
+    "expects": "10 gold"
+  },
+  {
+    "inputs": {
+      "coins": "100"
+    },
+    "expects": "200"
+  },
+  {
+    "inputs": {
+      "coins": "0 tokens"
+    },
+    "expects": "0 tokens"
+  },
+  {
+    "inputs": {
+      "coins": "1 silver piece"
+    },
+    "expects": "2 silver piece"
+  },
+  {
+    "inputs": {
+      "coins": "500 shiny red diamonds"
+    },
+    "expects": "1000 shiny red diamonds"
+  },
+  {
+    "inputs": {
+      "coins": "-5 negative coins"
+    },
+    "expects": "-10 negative coins"
+  }
+]

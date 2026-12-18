@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { bugCoach } from "@/components/student/Game";
+import { bugCoach, classTip } from "@/components/student/Game";
 import { practiceStage, untriedKinds, type Try } from "@/components/student/state";
 import { evaluate, MACHINES } from "@/machines";
 
-const tryOf = (allowance: string): Try => {
-  const e = evaluate(MACHINES.allowance, { allowance }, { today: new Date() });
-  return { n: 1, inputs: { allowance }, output: e.buggy, correct: e.reference.text, categories: e.categories, revealsBug: e.revealsBug, bugKind: e.bugKind, debatable: e.debatable };
+const tryOf = (coins: string): Try => {
+  const e = evaluate(MACHINES.coins, { coins }, { today: new Date() });
+  return { n: 1, inputs: { coins }, output: e.buggy, correct: e.reference.text, categories: e.categories, revealsBug: e.revealsBug, bugKind: e.bugKind, debatable: e.debatable };
 };
 
 describe("practice coach", () => {
@@ -13,7 +13,17 @@ describe("practice coach", () => {
     expect(bugCoach(tryOf("cat3"))).toBe(`You broke it! "cat3" isn't a number. Tap Busted! to report it.`);
     expect(bugCoach(tryOf("cat"))).toBe(`You broke it! "cat" isn't a number. Tap Busted! to report it.`);
     expect(bugCoach(tryOf(""))).toBe("You broke it! You left it blank. Tap Busted! to report it.");
-    expect(bugCoach(tryOf("-5"))).toBe("You broke it! An allowance can't be below zero. Tap Busted! to report it.");
+    expect(bugCoach(tryOf("-5"))).toBe("You broke it! You can't have fewer than 0 coins. Tap Busted! to report it.");
+  });
+});
+
+describe("practice: what's wrong?", () => {
+  it("points at the answer that fits, for each kind of bug", () => {
+    expect(classTip(tryOf("cat"))).toBe("“??? coins” isn't a number of coins. Tap “It looks broken”.");
+    expect(classTip(tryOf("2.5"))).toBe("That isn't 2.5 doubled. Tap “It doesn't follow the request”, then the rule.");
+    expect(classTip(tryOf("-5"))).toMatch(/Tap “The request didn't say/);
+    expect(classTip(tryOf("10"))).toMatch(/^This one worked/);
+    expect(bugCoach(tryOf("2.5"))).toBe("You broke it! 2.5 doubled is 5. Tap Busted! to report it.");
   });
 });
 
@@ -41,6 +51,6 @@ describe("practice steps", () => {
   });
 
   it("says when it broke again", () => {
-    expect(bugCoach(tryOf("-5"), true)).toBe("You broke it again! An allowance can't be below zero. Tap Busted! to report it.");
+    expect(bugCoach(tryOf("-5"), true)).toBe("You broke it again! You can't have fewer than 0 coins. Tap Busted! to report it.");
   });
 });

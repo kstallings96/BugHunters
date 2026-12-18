@@ -35,32 +35,32 @@ describe("teacher summary", () => {
   it("counts saw and busted per bug, most missed first", () => {
     const s = summarize(
       [
-        row({ stats: stats({ seen: { savings: ["zero", "rounding"] }, found: { savings: ["zero"] } }) }),
-        row({ stats: stats({ seen: { savings: ["zero", "rounding"] }, found: { savings: ["zero"] } }) }),
-        row({ stats: stats({ seen: { savings: ["negative"] }, found: {} }) }),
+        row({ stats: stats({ seen: { gems: ["zero", "rounding"] }, found: { gems: ["zero"] } }) }),
+        row({ stats: stats({ seen: { gems: ["zero", "rounding"] }, found: { gems: ["zero"] } }) }),
+        row({ stats: stats({ seen: { gems: ["negative"] }, found: {} }) }),
       ],
       { period: "1" },
     );
-    const savings = s.apps.find((a) => a.id === "savings")!;
-    expect(savings.bugs.slice(0, 2).map((b) => [b.key, b.saw, b.busted])).toEqual([
+    const gems = s.apps.find((a) => a.id === "gems")!;
+    expect(gems.bugs.slice(0, 2).map((b) => [b.key, b.saw, b.busted])).toEqual([
       ["rounding", 2, 0],
       ["negative", 1, 0],
     ]);
-    expect(savings.bugs.find((b) => b.key === "zero")).toMatchObject({ saw: 2, busted: 2 });
-    expect(s.talk?.question).toBe("Savings Planner said “3 weeks” for “Price: 10, Saved per week: 3”. Who can explain why that's wrong?");
-    expect(s.talk).toMatchObject({ saw: 2, busted: 0, should: "4 weeks" });
+    expect(gems.bugs.find((b) => b.key === "zero")).toMatchObject({ saw: 2, busted: 2 });
+    expect(s.talk?.question).toBe("Gem Shop said “3 levels” for “Item cost: 10, Gems per level: 3”. Who can explain why that's wrong?");
+    expect(s.talk).toMatchObject({ saw: 2, busted: 0, should: "4 levels" });
   });
 
   it("talks about a real bug before an AI choice nearly everyone sees", () => {
-    const cents = stats({ seen: { sale: ["decided:cents"] } });
-    const some = [row({ stats: cents }), row({ stats: cents }), row({ stats: stats({ seen: { savings: ["zero"] } }) })];
-    expect(summarize(some, { period: null }).talk?.question).toMatch(/Infinity weeks.*What should it say instead\?/);
+    const cents = stats({ seen: { gamesale: ["decided:cents"] } });
+    const some = [row({ stats: cents }), row({ stats: cents }), row({ stats: stats({ seen: { gems: ["empty"] } }) })];
+    expect(summarize(some, { period: null }).talk?.question).toMatch(/\?\?\? levels.*What should it say instead\?/);
     expect(summarize(some.slice(0, 2), { period: null }).talk?.question).toMatch(/didn't say whether prices show cents/);
   });
 
   it("nothing to talk about when everything seen was busted, or no one has played", () => {
     expect(summarize([], { period: null })).toMatchObject({ students: [], talk: null });
-    expect(summarize([row({ stats: stats({ seen: { savings: ["zero"] }, found: { savings: ["zero"] } }) })], { period: null }).talk).toBeNull();
+    expect(summarize([row({ stats: stats({ seen: { gems: ["zero"] }, found: { gems: ["zero"] } }) })], { period: null }).talk).toBeNull();
   });
 
   it("only the period asked for, and test sessions apart", () => {
@@ -73,7 +73,7 @@ describe("teacher summary", () => {
   it("a student who logged in twice counts once, with their fullest game", () => {
     const s = summarize(
       [
-        row({ student_code: "ABC23", stats: stats({ found: { savings: ["zero"] }, classes: { loud: 1, silent: 0, unspecified: 0 } }) }),
+        row({ student_code: "ABC23", stats: stats({ found: { gems: ["zero"] }, classes: { loud: 1, silent: 0, unspecified: 0 } }) }),
         row({ student_code: "ABC23", stats: stats({}) }),
       ],
       { period: null },

@@ -1,0 +1,38 @@
+[
+  {
+    "inputs": {
+      "coins": "10"
+    },
+    "expects": "20 coins"
+  },
+  {
+    "inputs": {
+      "coins": 5
+    },
+    "expects": "10 coins"
+  },
+  {
+    "inputs": {
+      "coins": "0"
+    },
+    "expects": "0 coins"
+  },
+  {
+    "inputs": {
+      "coins": "-5"
+    },
+    "expects": "-10 coins"
+  },
+  {
+    "inputs": {
+      "coins": "abc"
+    },
+    "expects": "NaN coins"
+  },
+  {
+    "inputs": {
+      "coins": "10.5"
+    },
+    "expects": "20 coins"
+  }
+]

@@ -39,13 +39,13 @@ describe("student codes", () => {
 });
 
 describe("machine order", () => {
-  it("random first number machine, the other second, Name Greeter always third", () => {
-    expect(machineOrder(null, () => 0.1)).toEqual({ order: ["savings", "sale", "monster"], assignment: "random" });
-    expect(machineOrder(null, () => 0.9)).toEqual({ order: ["sale", "savings", "monster"], assignment: "random" });
+  it("random first number machine, the other second, Monster Namer always third", () => {
+    expect(machineOrder(null, () => 0.1)).toEqual({ order: ["gems", "gamesale", "monster"], assignment: "random" });
+    expect(machineOrder(null, () => 0.9)).toEqual({ order: ["gamesale", "gems", "monster"], assignment: "random" });
   });
   it("can be forced with ?order=", () => {
-    expect(machineOrder("sale")).toEqual({ order: ["sale", "savings", "monster"], assignment: "url" });
-    expect(machineOrder("Savings")).toEqual({ order: ["savings", "sale", "monster"], assignment: "url" });
+    expect(machineOrder("gamesale")).toEqual({ order: ["gamesale", "gems", "monster"], assignment: "url" });
+    expect(machineOrder("Gems")).toEqual({ order: ["gems", "gamesale", "monster"], assignment: "url" });
     expect(machineOrder("monster").assignment).toBe("random");
   });
 });

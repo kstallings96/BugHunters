@@ -1,0 +1,3 @@
+{
+  "unparsed": "[\n  {\"inputs\": {\"coins\": \"10\"}, \"expects\": \"20 coins\"},\n  {\"inputs\": {\"coins\": 5}, \"expects\": \"10 coins\"},\n  {\"inputs\": {\"coins\": \"0\"}, \"expects\": \"0 coins\"},\n  {\"inputs\": {\"coins\": \"-5\"}, \"expects\": \"-10 coins\"},\n  {\"inputs\": {\"coins\": \"abc\"}, \"expects\": \"Invalid input\"},\n  {\"inputs\": {\"coins\": null}, \"expects\": \"Invalid input\"},\n  {\"inputs\": {\"coins\": undefined}, \"expects\": \"Invalid input\"},\n  {\"inputs\": {\"coins\": \"10.5\"}, \"expects\": \"20 coins\"}\n]"
+}

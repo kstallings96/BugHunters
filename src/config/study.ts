@@ -60,15 +60,15 @@ export function periodAllowed(raw: unknown, settings: Pick<StudySettings, "perio
 
 /**
  * Machine order: one number machine first, the other second (random unless
- * forced with ?order=savings or ?order=sale), and Monster Namer third.
+ * forced with ?order=gems or ?order=gamesale), and Monster Namer third.
  */
 export function machineOrder(param: string | null | undefined, random: () => number = Math.random): { order: MachineId[]; assignment: "random" | "url" } {
   const forced = param?.trim().toLowerCase();
-  if (forced === "savings" || forced === "sale") {
+  if (forced === "gems" || forced === "gamesale") {
     const first = forced as MachineId;
-    return { order: [first, first === "savings" ? "sale" : "savings", "monster"], assignment: "url" };
+    return { order: [first, first === "gems" ? "gamesale" : "gems", "monster"], assignment: "url" };
   }
-  return { order: random() < 0.5 ? ["savings", "sale", "monster"] : ["sale", "savings", "monster"], assignment: "random" };
+  return { order: random() < 0.5 ? ["gems", "gamesale", "monster"] : ["gamesale", "gems", "monster"], assignment: "random" };
 }
 
 /** May this (normalized) code sign in? */

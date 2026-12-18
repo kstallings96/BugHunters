@@ -4,7 +4,12 @@
  * Everything here is pure, so it can be unit-tested and re-run server-side.
  */
 
-export type MachineId = "allowance" | "savings" | "sale" | "monster";
+/**
+ * Since the fall week (Dec 2026): coins (practice), gems, gamesale, monster.
+ * allowance, savings and sale are the October apps, kept so those sessions
+ * still export and score as they were played.
+ */
+export type MachineId = "coins" | "gems" | "gamesale" | "monster" | "allowance" | "savings" | "sale";
 
 /** Kinds of input. An input can have several. Also used as bug-kind names. */
 export type Category =

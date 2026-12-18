@@ -18,7 +18,7 @@ machine, before a study.
    ```
    npm run gen -- selftest
    ```
-3. Generate 15 samples per app (or `--n 20`, or `--only savings`):
+3. Generate 15 samples per app (or `--n 20`, or `--only gems,gamesale`):
    ```
    npm run gen -- generate
    ```

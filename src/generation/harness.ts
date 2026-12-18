@@ -37,6 +37,10 @@ const ANSWER: Partial<Record<MachineId, RegExp>> = {
   allowance: new RegExp(String.raw`^\$?\s?${NUM}$`),
   savings: new RegExp(String.raw`^${NUM} weeks?$`),
   sale: new RegExp(String.raw`^Sale price: \$\s?${NUM}$`),
+  // "20" for "20 coins" is a format slip, not a refusal.
+  coins: new RegExp(String.raw`^${NUM}( coins?)?$`),
+  gems: new RegExp(String.raw`^${NUM} levels?$`),
+  gamesale: new RegExp(String.raw`^Sale price: \$\s?${NUM}$`),
 };
 
 /** Is this text an answer in the requested format, or a refusal message? */
@@ -61,7 +65,7 @@ function run(fn: (...a: string[]) => unknown, spec: GenSpec, inputs: Inputs): Ou
 // Number answers are compared loosely ("$30.00" = "$30", "1 weeks" = "1 week");
 // printed names exactly, because stray spaces in a name are themselves a bug.
 const normalize = (machine: MachineId, s: string) =>
-  machine === "monster" ? s : s.replace(/weeks?/, "").replace(/[$,\s]/g, "").replace(/\.0+(?=\D|$)/, "");
+  machine === "monster" ? s : s.replace(/weeks?|levels?|coins?/, "").replace(/[$,\s]/g, "").replace(/\.0+(?=\D|$)/, "");
 
 /** Every bug this function shows on the battery. */
 export function findBugs(spec: GenSpec, fn: (...a: string[]) => unknown): Finding[] {

@@ -1,0 +1,51 @@
+[
+  {
+    "inputs": {
+      "price": "100",
+      "off": "20"
+    },
+    "expects": "Sale price: $80.00"
+  },
+  {
+    "inputs": {
+      "price": "50.50",
+      "off": "10"
+    },
+    "expects": "Sale price: $45.45"
+  },
+  {
+    "inputs": {
+      "price": "200",
+      "off": "0"
+    },
+    "expects": "Sale price: $200.00"
+  },
+  {
+    "inputs": {
+      "price": "100",
+      "off": "100"
+    },
+    "expects": "Sale price: $0.00"
+  },
+  {
+    "inputs": {
+      "price": "99.99",
+      "off": "15.5"
+    },
+    "expects": "Sale price: $84.49"
+  },
+  {
+    "inputs": {
+      "price": "10",
+      "off": "5"
+    },
+    "expects": "Sale price: $9.50"
+  },
+  {
+    "inputs": {
+      "price": "0",
+      "off": "50"
+    },
+    "expects": "Sale price: $0.00"
+  }
+]

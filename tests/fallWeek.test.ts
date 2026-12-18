@@ -9,7 +9,7 @@ import type { BustedBug } from "@/lib/types";
 import { AI_SOURCE } from "@/machines/ai/source";
 import { classify, classOfBug, decisionFor, evaluate, MACHINES, requestPhrases, ruleSpans, type MachineId } from "@/machines";
 
-const APPS: MachineId[] = ["savings", "sale", "monster"];
+const APPS: MachineId[] = ["gems", "gamesale", "monster"];
 const today = { today: new Date() };
 const tryOf = (id: MachineId, inputs: Record<string, string>) => {
   const e = evaluate(MACHINES[id], inputs, today);
@@ -18,7 +18,7 @@ const tryOf = (id: MachineId, inputs: Record<string, string>) => {
 
 describe("rules in the request", () => {
   it("every rule is words from the prompt the AI got, and the briefing can tap it", () => {
-    for (const id of [...APPS, "allowance" as const]) {
+    for (const id of [...APPS, "coins", "savings", "sale", "allowance"] as MachineId[]) {
       const m = MACHINES[id];
       expect(m.rules?.length, id).toBeGreaterThan(0);
       const phrases = requestPhrases(m.prompt, m.rules!);
@@ -47,7 +47,8 @@ describe("what's wrong: loud, silent, the request didn't say", () => {
       const classes = new Set(m.bugs.map((b) => classOfBug(m, b)));
       expect(classes.has("loud"), id).toBe(true);
       expect(classes.has("silent"), id).toBe(true);
-      expect((m.decisions ?? []).length, id).toBeGreaterThan(0);
+      // "Who decided?": an AI choice, or a bug in something the request left open.
+      expect(classes.has("unspecified") || (m.decisions ?? []).length > 0, id).toBe(true);
     }
   });
   it("each AI choice's example really is that choice, and isn't a bug", () => {
@@ -59,9 +60,16 @@ describe("what's wrong: loud, silent, the request didn't say", () => {
         expect(classify(MACHINES[id], t)).toEqual({ classes: ["unspecified"], rules: [], decision: d.id });
       }
   });
-  it("Infinity weeks looks broken; 3 weeks for $10 at $3 breaks “round up”", () => {
-    expect(classify(MACHINES.savings, tryOf("savings", { price: "20", saved: "0" }))?.classes[0]).toBe("loud");
-    expect(classify(MACHINES.savings, tryOf("savings", { price: "10", saved: "3" }))).toEqual({ classes: ["silent"], rules: ["round"], decision: null });
+  it("each app's “who decided?” case is the one in the spec", () => {
+    // Gem Shop: 0 gems a level. Any answer to "What would you want it to say?" is fine (never marked wrong).
+    expect(classify(MACHINES.gems, tryOf("gems", { cost: "20", gems: "0" }))).toEqual({ classes: ["unspecified"], rules: [], decision: null });
+    expect(tryOf("gems", { cost: "20", gems: "0" }).output.text).toBe("0 levels");
+    expect(MACHINES.gamesale.decisions!.map((d) => d.id)).toEqual(["cents"]);
+    expect(classify(MACHINES.monster, tryOf("monster", { name: "Grizzle2" }))?.classes).toEqual(["unspecified"]);
+  });
+  it("??? levels looks broken; 3 levels for 10 gems at 3 a level breaks “round up”", () => {
+    expect(classify(MACHINES.gems, tryOf("gems", { cost: "cat", gems: "5" }))?.classes).toEqual(["loud"]);
+    expect(classify(MACHINES.gems, tryOf("gems", { cost: "10", gems: "3" }))).toEqual({ classes: ["silent"], rules: ["round"], decision: null });
   });
   it("a name with numbers: the request didn't say, but too long breaks a rule", () => {
     const c = classify(MACHINES.monster, tryOf("monster", { name: "Grizzlemonster22" }));
@@ -69,14 +77,14 @@ describe("what's wrong: loud, silent, the request didn't say", () => {
     expect(c?.rules).toEqual(["length"]);
   });
   it("a working answer has nothing to classify", () => {
-    expect(classify(MACHINES.savings, tryOf("savings", { price: "20", saved: "5" }))).toBeNull();
+    expect(classify(MACHINES.gems, tryOf("gems", { cost: "20", gems: "5" }))).toBeNull();
   });
 });
 
 describe("points come only from different bugs, right classifications and code", () => {
-  const zero: BustedBug = { machine: "savings", kind: "zero", inputs: { price: "20", saved: "0" }, cls: "loud", clsRight: true };
-  const rounding: BustedBug = { machine: "savings", kind: "rounding", inputs: { price: "10", saved: "3" }, cls: "silent", clsRight: false };
-  const cents: BustedBug = { machine: "sale", kind: "decided", decision: "cents", inputs: MACHINES.sale.decisions![0].example, cls: "unspecified", clsRight: true };
+  const zero: BustedBug = { machine: "gems", kind: "empty", inputs: { cost: "", gems: "5" }, cls: "loud", clsRight: true };
+  const rounding: BustedBug = { machine: "gems", kind: "rounding", inputs: { cost: "10", gems: "3" }, cls: "silent", clsRight: false };
+  const cents: BustedBug = { machine: "gamesale", kind: "decided", decision: "cents", inputs: MACHINES.gamesale.decisions![0].example, cls: "unspecified", clsRight: true };
 
   it("1 loud, 2 silent, 0 for an AI choice; +1 per right “What's wrong?”", () => {
     expect(bugPointsFor([zero])).toBe(1);
@@ -85,14 +93,14 @@ describe("points come only from different bugs, right classifications and code",
     expect(classPointsFor([zero, rounding, cents])).toBe(2);
   });
   it("adds up bugs, classifications and line questions", () => {
-    const g = { ...newGame(0), busted: [zero, rounding, cents], codePicks: { savings: 2, sale: 1 } };
+    const g = { ...newGame(0), busted: [zero, rounding, cents], codePicks: { gems: 2, gamesale: 1 } };
     expect(codePoints(g)).toBe(3);
     expect(scoreFor(g)).toBe(1 + 2 + 0 + 2 + 3);
   });
   it("trying more doesn't score: each bug kind and each AI choice counts once", () => {
-    expect(isNewBug([zero], "savings", "zero")).toBe(false);
-    expect(isNewBug([zero], "sale", "zero")).toBe(true);
-    expect(isNewBug([cents], "sale", "decided", "cents")).toBe(false);
+    expect(isNewBug([zero], "gems", "empty")).toBe(false);
+    expect(isNewBug([zero], "gamesale", "empty")).toBe(true);
+    expect(isNewBug([cents], "gamesale", "decided", "cents")).toBe(false);
     expect(isNewBug([cents], "monster", "decided", "marks")).toBe(true);
   });
   it("older games still count their code questions", () => {
@@ -108,20 +116,20 @@ describe("stats for the teacher view", () => {
     };
     const g = {
       ...newGame(0),
-      tries: { savings: [t("savings", { price: "20", saved: "0" }, 1), t("savings", { price: "10", saved: "3" }, 2)], sale: [t("sale", MACHINES.sale.decisions![0].example, 1)] },
-      busted: [{ machine: "savings", kind: "zero", inputs: {}, cls: "loud", clsRight: true } as BustedBug],
-      codePicks: { savings: 2 },
-      firstTaps: ["savings"] as MachineId[],
+      tries: { gems: [t("gems", { cost: "20", gems: "0" }, 1), t("gems", { cost: "10", gems: "3" }, 2)], gamesale: [t("gamesale", MACHINES.gamesale.decisions![0].example, 1)] },
+      busted: [{ machine: "gems", kind: "zero", inputs: {}, cls: "unspecified", clsRight: true } as BustedBug],
+      codePicks: { gems: 2 },
+      firstTaps: ["gems"] as MachineId[],
     };
     const s = sessionStats(g, APPS);
-    expect(s.seen.savings?.sort()).toEqual(["rounding", "zero"]);
-    expect(s.seen.sale).toEqual(["decided:cents"]);
-    expect(s.found.savings).toEqual(["zero"]);
-    expect(s).toMatchObject({ classes: { loud: 1, silent: 0, unspecified: 0 }, clsRight: 1, clsTotal: 1, firstTaps: 1, lines: 1, tries: 3 });
+    expect(s.seen.gems?.sort()).toEqual(["rounding", "zero"]);
+    expect(s.seen.gamesale).toEqual(["decided:cents"]);
+    expect(s.found.gems).toEqual(["zero"]);
+    expect(s).toMatchObject({ classes: { loud: 0, silent: 0, unspecified: 1 }, clsRight: 1, clsTotal: 1, firstTaps: 1, lines: 1, tries: 3 });
   });
   it("the server keeps only bug names the apps have, and caps counts", () => {
-    const s = cleanStats({ seen: { savings: ["zero", "<script>", "zero"], hacker: ["x"] }, found: {}, classes: { loud: 1e9, silent: -3 }, clsRight: 2.5, tries: 7 });
-    expect(s?.seen).toEqual({ savings: ["zero"] });
+    const s = cleanStats({ seen: { gems: ["zero", "<script>", "zero"], hacker: ["x"] }, found: {}, classes: { loud: 1e9, silent: -3 }, clsRight: 2.5, tries: 7 });
+    expect(s?.seen).toEqual({ gems: ["zero"] });
     expect(s?.classes).toEqual({ loud: MAX_FINDS, silent: 0, unspecified: 0 });
     expect(s?.clsRight).toBe(0);
     expect(s?.tries).toBe(7);

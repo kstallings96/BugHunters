@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyNumberField, classifyTextField, finalize, HUGE, LONG_TEXT, parseNumber } from "@/machines/classify";
+import { specFor } from "@/generation/specs";
 import { answerChoices, bugLabel, debatableReason, evaluate, labelFor, labelsFor, MACHINES, studentLabels, verdictFor, type Category, type Inputs, type MachineId } from "@/machines";
 
 // A fixed "today" for the evaluation context (no machine currently depends on the date).
@@ -69,6 +70,60 @@ function table(id: MachineId, cases: Case[]) {
     });
   }
 }
+
+describe("Coin Doubler (practice since the fall week, the AI's code)", () => {
+  table("coins", [
+    [{ coins: "10" }, ["normal"], null],
+    [{ coins: "0" }, ["zero"], null],
+    [{ coins: "2.5" }, ["decimal"], "decimal"],
+    [{ coins: "-5" }, ["negative"], "negative"],
+    [{ coins: "" }, ["empty"], "empty"],
+    [{ coins: "cat" }, ["wrong_type"], "wrong_type"],
+  ]);
+  it("says what the AI's app says", () => {
+    expect(run("coins", { coins: "10" }).buggy.text).toBe("20 coins");
+    expect(run("coins", { coins: "cat" }).buggy.text).toBe("??? coins");
+    expect(run("coins", { coins: "2.5" })).toMatchObject({ buggy: { text: "4 coins" }, reference: { text: "5 coins" } });
+  });
+});
+
+describe("Gem Shop (the AI's code, two planted lines)", () => {
+  table("gems", [
+    [{ cost: "20", gems: "5" }, ["normal"], null],
+    [{ cost: "0", gems: "5" }, ["zero", "boundary"], null],
+    [{ cost: "10", gems: "3" }, ["normal"], "rounding"],
+    [{ cost: "20", gems: "0" }, ["zero", "boundary"], "zero"],
+    [{ cost: "-20", gems: "5" }, ["negative"], "negative"],
+  ]);
+  it("says what the AI's app says", () => {
+    const says = (cost: string, gems: string) => run("gems", { cost, gems }).buggy.text;
+    expect(says("10", "3")).toBe("3 levels"); // planted: the AI rounded up
+    expect(says("cat", "5")).toBe("??? levels"); // planted: the AI said "0 levels"
+    expect(says("20", "cat")).toBe("0 levels");
+    expect(says("20", "0")).toBe("0 levels");
+    expect(says("-20", "5")).toBe("-4 levels");
+    expect(run("gems", { cost: "10", gems: "3" }).reference.text).toBe("4 levels");
+  });
+  it("points at the guilty line for the box that broke it", () => {
+    const fix = (kind: Category, cost: string, gems: string) => MACHINES.gems.fixFor(kind, { cost, gems });
+    expect(fix("rounding", "10", "3")).toMatchObject({ type: "wrong_line", line: 4 });
+    expect(fix("zero", "20", "0")).toMatchObject({ type: "wrong_line", line: 3 });
+    expect(fix("wrong_type", "20", "cat")).toMatchObject({ type: "wrong_line", line: 3 });
+    expect(fix("wrong_type", "cat", "5").type).toBe("missing_line");
+    expect(fix("special", "20%", "5")).toMatchObject({ type: "wrong_line", line: 1 });
+    expect(fix("special", "20", "5%")).toMatchObject({ type: "wrong_line", line: 2 });
+  });
+});
+
+describe("Game Sale (the AI's code, nothing planted)", () => {
+  it("offers the price without cents beside the one with", () => {
+    expect(answerChoices(MACHINES.gamesale, { price: "40", off: "25" }, "Sale price: $30.00").options.sort()).toEqual(["Sale price: $30", "Sale price: $30.00"]);
+    expect(answerChoices(MACHINES.gamesale, { price: "19.99", off: "15" }, "Sale price: $16.99").options).toContain("Sale price: $17");
+  });
+  it("answers the same as the October app on every test input", () => {
+    for (const inputs of specFor("gamesale").battery) expect(run("gamesale", inputs).buggy).toEqual(run("sale", inputs).buggy);
+  });
+});
 
 describe("Allowance Doubler (tutorial, the AI's code)", () => {
   table("allowance", [
@@ -273,6 +328,25 @@ describe("busted verdicts", () => {
 
 // One input for every bug kind on every measured machine.
 const BUGS: [MachineId, Inputs][] = [
+  ["coins", { coins: "cat" }],
+  ["coins", { coins: "" }],
+  ["coins", { coins: "  " }],
+  ["coins", { coins: "10!" }],
+  ["coins", { coins: "2.5" }],
+  ["coins", { coins: "-5" }],
+  ["gems", { cost: "10", gems: "3" }],
+  ["gems", { cost: "20", gems: "0" }],
+  ["gems", { cost: "", gems: "5" }],
+  ["gems", { cost: "20", gems: "  " }],
+  ["gems", { cost: "20", gems: "cat" }],
+  ["gems", { cost: "-20", gems: "5" }],
+  ["gems", { cost: "$20", gems: "5" }],
+  ["gamesale", { price: "40", off: "150" }],
+  ["gamesale", { price: "-40", off: "25" }],
+  ["gamesale", { price: "", off: "25" }],
+  ["gamesale", { price: "40", off: "  " }],
+  ["gamesale", { price: "40", off: "half" }],
+  ["gamesale", { price: "$40", off: "25" }],
   ["allowance", { allowance: "cat" }],
   ["allowance", { allowance: "" }],
   ["allowance", { allowance: "  " }],
@@ -304,8 +378,11 @@ describe("every machine", () => {
       expect(m.pseudocode.length).toBeGreaterThan(1);
       expect(m.bugs.length).toBeGreaterThan(0);
     }
-    for (const id of ["savings", "sale", "monster"] as MachineId[]) expect(MACHINES[id].request).toBeTruthy();
-    for (const m of Object.values(MACHINES)) expect(m.prompt).toMatch(/^make an app/);
+    for (const id of ["gems", "gamesale", "savings", "sale", "monster"] as MachineId[]) expect(MACHINES[id].request).toBeTruthy();
+    // The fall-week requests are parts of a game; the October ones were "make an app…".
+    for (const id of ["allowance", "savings", "sale", "monster"] as MachineId[]) expect(MACHINES[id].prompt).toMatch(/^make an app/);
+    // The request students see is word for word what the model was asked.
+    for (const id of ["coins", "gems", "gamesale"] as MachineId[]) expect(MACHINES[id].request).toBe(specFor(id).kidPrompt);
   });
 
   it("each bug list matches the bugs the machine really has", () => {

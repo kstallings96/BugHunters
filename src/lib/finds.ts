@@ -58,7 +58,8 @@ export function findsFor(machine: MachineId, busted: BustedBug[]) {
 export function exampleOf(machine: MachineId, inputs: Record<string, string>, fixLine: string): { said: string; should: string } {
   const e = evaluate(MACHINES[machine], inputs, { today: new Date() });
   const say = (line: string) => /say (".*")$/.exec(line)?.[1];
-  const ownNo = MACHINES[machine].pseudocode.map(say).find(Boolean);
+  // The code's own "no" ("Invalid input"), not an answer it gives instead of one ("0 levels").
+  const ownNo = MACHINES[machine].pseudocode.map(say).find((s) => s && !/^"\d/.test(s));
   const should = say(fixLine) ?? (e.reference.type === "not_allowed" && ownNo ? ownNo : shownText(e.reference.text));
   return { said: shownText(e.buggy.text), should };
 }
